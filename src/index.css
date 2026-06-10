@@ -1,0 +1,72 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500;600&display=swap');
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Elegant and professional charcoal gray theme (Selectel-like dark grey console) */
+body {
+  background-color: #121316;
+  color: #f3f4f6;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Overrides to make all key containers look strictly dark grey, professional and simple */
+#main-app-container.bg-\[\#111624\], .bg-\[\#111624\], .bg-\[\#02050e\] {
+  background-color: #121316 !important;
+  background-image: none !important;
+}
+
+#main-header.bg-\[\#0e111a\], .bg-\[\#0e111a\], .bg-\[\#040921\]\/80 {
+  background-color: #17181c !important;
+  border-color: #25262c !important;
+}
+
+.border-\[\#242d3d\], .border-\[\#152758\], .border-\[\#1c2d5e\] {
+  border-color: #25262c !important;
+}
+
+.bg-\[\#181c28\], .bg-\[\#060bf1e\], .bg-\[\#0a122e\]\/80, .bg-\[\#0d111d\] {
+  background-color: #17181c !important;
+}
+
+.bg-\[\#1c2232\], .bg-\[\#14234e\], .bg-\[\#1a2e6d\] {
+  background-color: #1e1f25 !important;
+}
+
+/* Cards styling */
+.selectel-card {
+  background-color: #17181c !important;
+  border: 1px solid #25262c !important;
+  border-radius: 6px !important;
+  transition: all 0.2s ease-in-out !important;
+}
+
+.selectel-card:hover {
+  border-color: #3a3c46 !important;
+  background-color: #1e1f25 !important;
+}
+
+.selectel-card-active {
+  background-color: #17181c !important;
+  border: 1px solid #3a3c46 !important;
+}
+
+/* Simple flat scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #121316;
+}
+::-webkit-scrollbar-thumb {
+  background: #25262c;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3a3c46;
+}

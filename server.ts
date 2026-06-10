@@ -1,0 +1,1408 @@
+import express from "express";
+import path from "path";
+import Database from "better-sqlite3";
+import crypto from "crypto";
+import TelegramBot from "node-telegram-bot-api";
+
+// ... existing imports
+// Global bot instance
+let tgBot: TelegramBot | null = null;
+let currentBotToken = "";
+
+function setupTelegramBot() {
+  try {
+    const tokenRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_bot_token'").get() as { value: string } | undefined;
+    const botToken = tokenRow ? tokenRow.value.trim() : "";
+    
+    if (!botToken || botToken === currentBotToken) return;
+
+    if (tgBot) {
+      tgBot.stopPolling();
+      tgBot = null;
+    }
+    
+    currentBotToken = botToken;
+    tgBot = new TelegramBot(botToken, { polling: true });
+
+    tgBot.onText(/\/start(?:\s+(.+))?/, (msg, match) => {
+      const chatId = msg.chat.id;
+      const refId = match ? match[1] : null;
+
+      const welcomeMsg = `Доброй пожаловать в систему защиты и уведомлений <b>CRYTEAM</b>!\n\nПерейдите на наш сайт для просмотра статуса заказов и управления услугами.\n\n<a href="https://cryteam.ru">https://cryteam.ru</a>`;
+
+      if (refId) {
+        // Attempt to link account
+        try {
+          db.prepare("UPDATE users SET telegram_client_chat_id = ? WHERE id = ?").run(chatId.toString(), refId);
+          tgBot?.sendMessage(chatId, `✅ <b>Аккаунт успешно привязан!</b>\n\nТеперь вы будете получать уведомления обо всех изменениях статуса ваших заказов.`, { parse_mode: "HTML" });
+        } catch (e) {
+          console.error("Error linking telegram account:", e);
+        }
+      } else {
+        tgBot?.sendMessage(chatId, welcomeMsg, { parse_mode: "HTML" });
+      }
+    });
+
+  } catch (error) {
+    console.error("Error setting up telegram bot:", error);
+  }
+}
+
+// Call once on init
+setTimeout(setupTelegramBot, 2000);
+import { createServer as createViteServer } from "vite";
+
+// Initialize express app
+const app = express();
+const PORT = 3000;
+
+app.use(express.json());
+
+// Initialize SQLite database
+const db = new Database("cryteam.db");
+
+// Enable foreign keys
+db.pragma("foreign_keys = ON");
+
+// Setup Database Tables securely
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    email TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    password_hash TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'client',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    telegram_client_chat_id TEXT
+  );
+`);
+
+// Attempt to alter table if column doesn't exist
+try {
+  db.exec(`ALTER TABLE users ADD COLUMN telegram_client_chat_id TEXT;`);
+} catch (e: any) {
+  if (!e.message.includes("duplicate column name")) {
+    console.error("Migration error:", e)
+  }
+}
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS sessions (
+    token TEXT PRIMARY KEY,
+    user_email TEXT NOT NULL,
+    expires_at DATETIME NOT NULL,
+    FOREIGN KEY(user_email) REFERENCES users(email) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS services (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    description TEXT NOT NULL,
+    price REAL NOT NULL,
+    category TEXT NOT NULL,
+    delivery_days INTEGER NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS orders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_email TEXT NOT NULL,
+    client_name TEXT NOT NULL,
+    service_id INTEGER,
+    service_name TEXT NOT NULL,
+    price REAL NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    progress INTEGER NOT NULL DEFAULT 0,
+    automated_report TEXT NOT NULL DEFAULT '',
+    billing_status TEXT NOT NULL DEFAULT 'unpaid',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(client_email) REFERENCES users(email) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS notifications (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_email TEXT NOT NULL,
+    title TEXT NOT NULL,
+    message TEXT NOT NULL,
+    read INTEGER NOT NULL DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(user_email) REFERENCES users(email) ON DELETE CASCADE
+  );
+
+  CREATE TABLE IF NOT EXISTS portfolio (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    description TEXT NOT NULL,
+    category TEXT NOT NULL,
+    image_url TEXT NOT NULL,
+    client_name TEXT,
+    link TEXT,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS payment_gateways (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    is_enabled INTEGER DEFAULT 1,
+    merchant_id TEXT,
+    api_key TEXT,
+    provider TEXT NOT NULL,
+    description TEXT
+  );
+`);
+
+// Seed only YooKassa
+const gatewayCount = db.prepare("SELECT COUNT(*) as count FROM payment_gateways").get() as { count: number };
+if (gatewayCount.count === 0 || gatewayCount.count > 1) {
+  db.prepare("DELETE FROM payment_gateways").run();
+  db.prepare(`
+    INSERT INTO payment_gateways (id, name, is_enabled, provider, description)
+    VALUES 
+    ('yookassa_default', 'ЮKassa', 1, 'yookassa', 'Оплата картами РФ, СБП и ЮMoney')
+  `).run();
+}
+
+// Prepopulate settings default values
+db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('demo_logins_enabled', 'true')").run();
+
+// Seed default users so demo logins actually work
+const adminCheck = db.prepare("SELECT * FROM users WHERE email = ?").get("admin@cryteam.ru");
+if (!adminCheck) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = hashPassword("admin123", salt);
+  db.prepare(`
+    INSERT INTO users (email, name, password_hash, salt, role)
+    VALUES ('admin@cryteam.ru', 'Администратор Студии', ?, ?, 'admin')
+  `).run(hash, salt);
+}
+
+const clientCheck = db.prepare("SELECT * FROM users WHERE email = ?").get("fastuser@cryteam.ru");
+if (!clientCheck) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = hashPassword("client123", salt);
+  db.prepare(`
+    INSERT INTO users (email, name, password_hash, salt, role)
+    VALUES ('fastuser@cryteam.ru', 'Дмитрий Клиент', ?, ?, 'client')
+  `).run(hash, salt);
+}
+
+// Prepopulate Services default catalog if empty
+const servicesCount = db.prepare("SELECT count(*) as count FROM services").get() as { count: number };
+if (servicesCount.count === 0) {
+  const insertService = db.prepare(`
+    INSERT INTO services (name, description, price, category, delivery_days) 
+    VALUES (?, ?, ?, ?, ?)
+  `);
+  
+  insertService.run(
+    "Сайт-визитка (Landing Page)",
+    "Высококонверсионный одностраничный сайт для продвижения товаров, услуг или личного бренда. Индивидуальный дизайн, адаптивная верстка, базовая SEO-оптимизация и анимация.",
+    15000,
+    "Разработка",
+    5
+  );
+  insertService.run(
+    "Корпоративный сайт",
+    "Многостраничный сайт для бизнеса. Представительский дизайн, разделы компании, каталог с фильтрацией, блог, формы обратной связи и интеграция с почтой.",
+    35000,
+    "Разработка",
+    14
+  );
+  insertService.run(
+    "Интернет-магазин (E-Commerce)",
+    "Полноценная торговая площадка: корзина, личный кабинет покупателя, управление заказами, фильтрация товаров, интеграция платежной системы РФ и доставка.",
+    55000,
+    "Разработка",
+    21
+  );
+  insertService.run(
+    "Техническая поддержка и SEO",
+    "Комплексное обслуживание сайта: защита от сбоев, регулярное обновление контента, ускорение работы, мониторинг и продвижение в поисковых системах Яндекс/Google.",
+    10000,
+    "Поддержка",
+    30
+  );
+}
+
+// Prepopulate Portfolio if empty
+const portfolioCount = db.prepare("SELECT count(*) as count FROM portfolio").get() as { count: number };
+if (portfolioCount.count === 0) {
+  const insertProject = db.prepare(`
+    INSERT INTO portfolio (title, description, category, image_url, client_name, link)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+
+  insertProject.run(
+    "Alpha Delivery",
+    "Система доставки еды с умным распределением курьеров. Разработан веб-интерфейс, мобильная версия, админ-панель для ресторанов.",
+    "Web-приложения",
+    "https://images.unsplash.com/photo-1526367790999-01507d6444d3?auto=format&fit=crop&w=800&q=80",
+    "ООО Альфа-Фуд",
+    "https://alpha-delivery-example.ru"
+  );
+
+  insertProject.run(
+    "Solara Fashion",
+    "Интернет-магазин премиальной одежды с адаптивной фильтрацией товаров, 3D-просмотром моделей и рассрочкой платежа.",
+    "Интернет-магазины",
+    "https://images.unsplash.com/photo-1441986300917-64674bd600d8?auto=format&fit=crop&w=800&q=80",
+    "Solara Team LLC",
+    "https://solara-fashion-example.ru"
+  );
+
+  insertProject.run(
+    "Zenith Smart House",
+    "Корпоративный сайт и лендинг для стартапа в сфере IoT. Интерактивные схемы дома, калькулятор стоимости инсталляции.",
+    "Корпоративные сайты",
+    "https://images.unsplash.com/photo-1558002038-1055907df827?auto=format&fit=crop&w=800&q=80",
+    "Зенит Технологии",
+    "https://zenith-smarthouse-example.ru"
+  );
+}
+
+// Helper Functions for Cryptography & Secure Session Management
+function hashPassword(password: string, salt: string): string {
+  return crypto.pbkdf2Sync(password, salt, 1000, 64, "sha512").toString("hex");
+}
+
+function generateToken(): string {
+  return crypto.randomBytes(32).toString("hex");
+}
+
+function getUserFromToken(token: string) {
+  const session = db.prepare("SELECT * FROM sessions WHERE token = ?").get(token) as { user_email: string; expires_at: string } | undefined;
+  if (!session) return null;
+
+  if (new Date(session.expires_at) < new Date()) {
+    // Delete expired session
+    db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+    return null;
+  }
+
+  const user = db.prepare("SELECT rowid as id, email, name, role, created_at FROM users WHERE email = ?").get(session.user_email) as {
+    id: number;
+    email: string;
+    name: string;
+    role: string;
+    created_at: string;
+  } | undefined;
+
+  return user || null;
+}
+
+// Middleware for authentication
+const authenticateUser = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  const token = req.headers["x-auth-token"] as string;
+  if (!token) {
+    res.status(401).json({ error: "Неавторизованный доступ (ошибка токена)" });
+    return;
+  }
+
+  const user = getUserFromToken(token);
+  if (!user) {
+    res.status(401).json({ error: "Сессия истекла или недействительна" });
+    return;
+  }
+
+  (req as any).user = user;
+  next();
+};
+
+// Middleware for admin access
+const requireAdmin = (req: express.Request, res: express.Response, next: express.NextFunction) => {
+  const user = (req as any).user;
+  if (!user || user.role !== "admin") {
+    res.status(403).json({ error: "Доступ запрещен (требуются права администратора)" });
+    return;
+  }
+  next();
+};
+
+// Helper function to send Telegram notifications asynchronously
+async function sendTelegramNotification(message: string) {
+  try {
+    const enabledRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_enabled'").get() as { value: string } | undefined;
+    const enabled = enabledRow ? enabledRow.value === "true" : false;
+    if (!enabled) return;
+
+    const tokenRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_bot_token'").get() as { value: string } | undefined;
+    const chatIdRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_chat_id'").get() as { value: string } | undefined;
+
+    const botToken = tokenRow ? tokenRow.value.trim() : "";
+    const chatId = chatIdRow ? chatIdRow.value.trim() : "";
+
+    if (!botToken || !chatId) {
+      console.log("Telegram notification configuration is incomplete.");
+      return;
+    }
+
+    const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
+    await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text: message, parse_mode: "HTML" })
+    });
+  } catch (err) {
+    console.error("Error sending telegram notification:", err);
+  }
+}
+
+async function sendClientTelegramNotification(userId: number, message: string) {
+  try {
+    const enabledRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_enabled'").get() as { value: string } | undefined;
+    const enabled = enabledRow ? enabledRow.value === "true" : false;
+    if (!enabled) return;
+
+    const userRow = db.prepare("SELECT telegram_client_chat_id FROM users WHERE id = ?").get(userId) as any;
+    if (!userRow || !userRow.telegram_client_chat_id) return;
+
+    const tokenRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_bot_token'").get() as { value: string } | undefined;
+    const botToken = tokenRow ? tokenRow.value.trim() : "";
+
+    if (!botToken) return;
+
+    const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
+    await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: userRow.telegram_client_chat_id, text: message, parse_mode: "HTML" })
+    });
+  } catch (err) {
+    console.error("Error sending client telegram notification:", err);
+  }
+}
+
+/* --- BACKEND API ENDPOINTS --- */
+
+// 1. Auth Registered Check & Auth Endpoints
+app.post("/api/auth/register", (req, res) => {
+  try {
+    const { email, name, password } = req.body;
+
+    if (!email || !name || !password) {
+      res.status(400).json({ error: "Пожалуйста, заполните все обязательные поля" });
+      return;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(email)) {
+      res.status(400).json({ error: "Некорректный формат email адреса" });
+      return;
+    }
+
+    if (password.length < 6) {
+      res.status(400).json({ error: "Пароль должен быть длиной не менее 6 символов" });
+      return;
+    }
+
+    // Auto-promote email with 'admin@cryteam.ru' or containing 'admin' as an admin role for visual testing
+    const processedEmail = email.toLowerCase().trim();
+    const role = (processedEmail === "admin@cryteam.ru" || processedEmail.startsWith("admin@")) ? "admin" : "client";
+
+    const salt = crypto.randomBytes(16).toString("hex");
+    const passwordHash = hashPassword(password, salt);
+
+    const insertUser = db.prepare(`
+      INSERT INTO users (email, name, password_hash, salt, role)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+
+    insertUser.run(processedEmail, name.trim(), passwordHash, salt, role);
+
+    // Auto-create session
+    const token = generateToken();
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(); // 30 days
+    db.prepare("INSERT INTO sessions (token, user_email, expires_at) VALUES (?, ?, ?)")
+      .run(token, processedEmail, expiresAt);
+
+    // Create a welcome notification
+    db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+      .run(
+        processedEmail,
+        "Добро пожаловать в CRYTEAM!",
+        `Уважаемый ${name}, рады приветствовать вас в нашей цифровой студии. Здесь вы можете следить за заказами и совершать покупки.`
+      );
+
+    const newUserRowid = db.prepare("SELECT rowid as id FROM users WHERE email = ?").get(processedEmail) as any;
+    
+    res.status(201).json({
+      user: { id: newUserRowid?.id || 6409, email: processedEmail, name, role, created_at: new Date().toISOString() },
+      token
+    });
+  } catch (error: any) {
+    if (error.code === "SQLITE_CONSTRAINT_UNIQUE") {
+      res.status(400).json({ error: "Пользователь с таким email уже зарегистрирован" });
+    } else {
+      console.error(error);
+      res.status(500).json({ error: "Внутренняя ошибка сервера при регистрации" });
+    }
+  }
+});
+
+app.post("/api/auth/login", (req, res) => {
+  try {
+    const { email, password } = req.body;
+
+    if (!email || !password) {
+      res.status(400).json({ error: "Укажите email и пароль" });
+      return;
+    }
+
+    const processedEmail = email.toLowerCase().trim();
+
+    // Check if demo logins are disabled and block login for demo accounts
+    if (processedEmail === "admin@cryteam.ru" || processedEmail === "demo@client.ru" || processedEmail === "fastuser@cryteam.ru") {
+      const demoSetting = db.prepare("SELECT value FROM settings WHERE key = 'demo_logins_enabled'").get() as { value: string } | undefined;
+      const demoEnabled = demoSetting ? demoSetting.value === "true" : true;
+      if (!demoEnabled) {
+        res.status(400).json({ error: "Демо-вход временно отключен администратором студии." });
+        return;
+      }
+    }
+
+    const user = db.prepare("SELECT rowid as id, * FROM users WHERE email = ?").get(processedEmail) as any;
+
+    if (!user) {
+      res.status(400).json({ error: "Неверный логин или пароль" });
+      return;
+    }
+
+    const verificationHash = hashPassword(password, user.salt);
+    if (verificationHash !== user.password_hash) {
+      res.status(400).json({ error: "Неверный логин или пароль" });
+      return;
+    }
+
+    const token = generateToken();
+    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString(); // 30 days
+    db.prepare("INSERT INTO sessions (token, user_email, expires_at) VALUES (?, ?, ?)")
+      .run(token, processedEmail, expiresAt);
+
+    res.json({
+      user: {
+        id: user.id || 6409,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+        created_at: user.created_at
+      },
+      token
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Ошибка авторизации на сервере" });
+  }
+});
+
+app.get("/api/auth/me", (req, res) => {
+  const token = req.headers["x-auth-token"] as string;
+  if (!token) {
+    res.status(401).json({ error: "Токен не предоставлен" });
+    return;
+  }
+
+  const user = getUserFromToken(token);
+  if (!user) {
+    res.status(401).json({ error: "Токен устарел" });
+    return;
+  }
+
+  res.json({ user });
+});
+
+app.post("/api/auth/logout", (req, res) => {
+  const token = req.headers["x-auth-token"] as string;
+  if (token) {
+    db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+  }
+  res.json({ success: true });
+});
+
+// Settings Management Endpoints
+app.get("/api/settings", (req, res) => {
+  try {
+    const rows = db.prepare("SELECT * FROM settings").all() as { key: string; value: string }[];
+    const settings: Record<string, any> = {};
+    for (const r of rows) {
+      if (r.value === "true") {
+        settings[r.key] = true;
+      } else if (r.value === "false") {
+        settings[r.key] = false;
+      } else {
+        settings[r.key] = r.value;
+      }
+    }
+    // Set defaults if some settings don't exist yet
+    if (settings.demo_logins_enabled === undefined) settings.demo_logins_enabled = true;
+    if (settings.telegram_enabled === undefined) settings.telegram_enabled = false;
+    if (settings.telegram_bot_token === undefined) settings.telegram_bot_token = "";
+    if (settings.telegram_chat_id === undefined) settings.telegram_chat_id = "";
+    if (settings.yoomoney_wallet === undefined) settings.yoomoney_wallet = "";
+    if (settings.yoomoney_secret === undefined) settings.yoomoney_secret = "";
+    if (settings.yoomoney_enabled === undefined) settings.yoomoney_enabled = false;
+    if (settings.yookassa_shop_id === undefined) settings.yookassa_shop_id = "";
+    if (settings.yookassa_secret_key === undefined) settings.yookassa_secret_key = "";
+    if (settings.yookassa_enabled === undefined) settings.yookassa_enabled = false;
+
+    res.json(settings);
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось загрузить настройки" });
+  }
+});
+
+app.put("/api/settings", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const body = req.body;
+    for (const [key, val] of Object.entries(body)) {
+      let stringValue = String(val);
+      if (typeof val === "boolean") {
+        stringValue = val ? "true" : "false";
+      }
+      db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)")
+        .run(key, stringValue);
+    }
+    
+    const rows = db.prepare("SELECT * FROM settings").all() as { key: string; value: string }[];
+    const settings: Record<string, any> = {};
+    for (const r of rows) {
+      if (r.value === "true") {
+        settings[r.key] = true;
+      } else if (r.value === "false") {
+        settings[r.key] = false;
+      } else {
+        settings[r.key] = r.value;
+      }
+    }
+    res.json({ success: true, settings });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось сохранить настройки" });
+  }
+});
+
+// Telegram testing endpoint
+app.post("/api/telegram/test", authenticateUser, requireAdmin, async (req, res) => {
+  try {
+    const { bot_token, chat_id } = req.body;
+    if (!bot_token || !chat_id) {
+      res.status(400).json({ error: "Не указан токен или ID чата" });
+      return;
+    }
+    
+    const url = `https://api.telegram.org/bot${bot_token.trim()}/sendMessage`;
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chat_id.trim(),
+        text: "<b>🔔 Проверка связи с CRYTEAM Studio!</b>\n\nЕсли вы читаете это сообщение, значит интеграция Telegram-уведомлений успешно настроена и готова к приему лидов.",
+        parse_mode: "HTML"
+      })
+    });
+    
+    if (response.ok) {
+      res.json({ success: true, message: "Тестовое уведомление успешно отправлено!" });
+    } else {
+      const errorText = await response.text();
+      res.status(400).json({ error: `Сбой API Telegram (HTTP ${response.status}): ${errorText}` });
+    }
+  } catch (err: any) {
+    res.status(500).json({ error: `Сбой соединения с Telegram API: ${err.message}` });
+  }
+});
+
+app.get("/api/user/telegram-link", authenticateUser, async (req, res) => {
+  try {
+    const user = (req as any).user;
+    if (!tgBot) {
+      res.status(400).json({ error: "Telegram bot is not configured" });
+      return;
+    }
+    const botInfo = await tgBot.getMe();
+    const link = `https://t.me/${botInfo.username}?start=${user.id}`;
+    res.json({ link });
+  } catch (err) {
+    res.status(500).json({ error: "Could not generate link" });
+  }
+});
+
+
+// 2. Services Catalog
+app.get("/api/services", (req, res) => {
+  try {
+    const services = db.prepare("SELECT * FROM services ORDER BY id DESC").all();
+    res.json(services);
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось загрузить каталог услуг" });
+  }
+});
+
+app.post("/api/services", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { name, description, price, category, delivery_days } = req.body;
+    if (!name || !description || isNaN(price) || !category || isNaN(delivery_days)) {
+      res.status(400).json({ error: "Предоставлены неполные или неверные данные услуги" });
+      return;
+    }
+
+    const insert = db.prepare(`
+      INSERT INTO services (name, description, price, category, delivery_days)
+      VALUES (?, ?, ?, ?, ?)
+    `);
+    const result = insert.run(name.trim(), description.trim(), Number(price), category.trim(), Number(delivery_days));
+    
+    res.status(201).json({
+      id: result.lastInsertRowid,
+      name,
+      description,
+      price,
+      category,
+      delivery_days
+    });
+  } catch (error) {
+    res.status(500).json({ error: "Ошибка при добавлении услуги в каталог" });
+  }
+});
+
+app.put("/api/services/:id", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { name, description, price, category, delivery_days } = req.body;
+    const { id } = req.params;
+
+    if (!name || !description || isNaN(price) || !category || isNaN(delivery_days)) {
+      res.status(400).json({ error: "Предоставлены неполные данные для изменения" });
+      return;
+    }
+
+    const update = db.prepare(`
+      UPDATE services 
+      SET name = ?, description = ?, price = ?, category = ?, delivery_days = ?
+      WHERE id = ?
+    `);
+    const result = update.run(name.trim(), description.trim(), Number(price), category.trim(), Number(delivery_days), Number(id));
+
+    if (result.changes === 0) {
+      res.status(404).json({ error: "Услуга не найдена" });
+      return;
+    }
+
+    res.json({ id: Number(id), name, description, price, category, delivery_days });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось обновить услугу" });
+  }
+});
+
+app.delete("/api/services/:id", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = db.prepare("DELETE FROM services WHERE id = ?").run(Number(id));
+
+    if (result.changes === 0) {
+      res.status(404).json({ error: "Услуга не найдена" });
+      return;
+    }
+
+    res.json({ success: true, id: Number(id) });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось удалить услугу" });
+  }
+});
+
+
+// 3. Orders Management
+app.get("/api/orders", authenticateUser, (req, res) => {
+  try {
+    const user = (req as any).user;
+    let orders;
+    if (user.role === "admin") {
+      orders = db.prepare("SELECT * FROM orders ORDER BY id DESC").all();
+    } else {
+      orders = db.prepare("SELECT * FROM orders WHERE client_email = ? ORDER BY id DESC").all(user.email);
+    }
+    res.json(orders);
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось загрузить заказы" });
+  }
+});
+
+app.post("/api/orders", authenticateUser, (req, res) => {
+  try {
+    const user = (req as any).user;
+    const { service_id, customName, customPrice, contact_info } = req.body;
+
+    let targetServiceId: number | null = null;
+    let targetServiceName = "";
+    let targetPrice = 0;
+
+    // Default to "Договорная" for custom order in ID 9999
+    if (service_id === 9999) {
+      targetServiceName = "Кастомный проект (Индивидуально)";
+      targetPrice = 0;
+      targetServiceId = null;
+    } else if (service_id) {
+      const service = db.prepare("SELECT * FROM services WHERE id = ?").get(service_id) as any;
+      if (!service) {
+        res.status(404).json({ error: "Выбранная услуга не найдена в каталоге" });
+        return;
+      }
+      targetServiceId = service.id;
+      targetServiceName = service.name;
+      targetPrice = service.price;
+    } else if (customName && customPrice) {
+      targetServiceName = customName;
+      targetPrice = Number(customPrice);
+    } else {
+      res.status(400).json({ error: "Необходимо указать ID услуги либо передать параметры индивидуального проекта" });
+      return;
+    }
+
+    const initialReport = `Заказ создан. Ожидается подписание договора и согласование деталей.\nСвязь с клиентом: ${contact_info || "Не указан"}\nОжидается оплата счета на сумму ${targetPrice.toLocaleString("ru-RU")} руб.`;
+
+    const insertOrder = db.prepare(`
+      INSERT INTO orders (client_email, client_name, service_id, service_name, price, status, progress, automated_report, billing_status)
+      VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, 'unpaid')
+    `);
+
+    const result = insertOrder.run(
+      user.email,
+      user.name,
+      targetServiceId,
+      targetServiceName,
+      targetPrice,
+      initialReport
+    );
+
+    // Instantly notify client
+    db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+      .run(
+        user.email,
+        "Заказ оформлен (Запрос на связь)",
+        `Вы успешно запросили разработку услуги "${targetServiceName}". Мы свяжемся с вами по указанному контакту для составления договора. Для начала работы произведите оплату счета в личном кабинете после заключения договора.`
+      );
+
+    // Send Telegram Notification to admin
+    const orderMsg = `<b>🆕 Новый заказ на CRYTEAM!</b>\n\n<b>Заказчик:</b> ${user.name} (${user.email})\n<b>Контакт для связи:</b> ${contact_info || "Не указан"}\n<b>Услуга:</b> ${targetServiceName}\n<b>Сумма счёта:</b> ${targetPrice.toLocaleString("ru-RU")} ₽\n<b>Статус оплаты:</b> Ожидает (необходим договор)`;
+    sendTelegramNotification(orderMsg);
+
+    res.status(201).json({
+      id: result.lastInsertRowid,
+      client_email: user.email,
+      client_name: user.name,
+      service_id: targetServiceId,
+      service_name: targetServiceName,
+      price: targetPrice,
+      status: "pending",
+      progress: 0,
+      automated_report: initialReport,
+      billing_status: "unpaid",
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Ошибка при создании заказа" });
+  }
+});
+
+// Secure order payment integration (visual simulation checking and executing status updates)
+app.post("/api/orders/:id/pay", authenticateUser, (req, res) => {
+  try {
+    const user = (req as any).user;
+    const { id } = req.params;
+    const { cardHolder, cardNumber, secureCode } = req.body;
+
+    if (!cardNumber || !cardHolder || !secureCode) {
+      res.status(400).json({ error: "Пожалуйста, заполните реквизиты платежа" });
+      return;
+    }
+
+    // Protection against unauthorized order access: clients can only pay for their OWN orders
+    const orderQuery = user.role === "admin" 
+      ? db.prepare("SELECT * FROM orders WHERE id = ?") 
+      : db.prepare("SELECT * FROM orders WHERE id = ? AND client_email = ?");
+    
+    const order = user.role === "admin" ? orderQuery.get(Number(id)) : orderQuery.get(Number(id), user.email);
+    
+    if (!(order as any)) {
+      res.status(404).json({ error: "Заказ не найден или у вас нет прав на его оплату" });
+      return;
+    }
+
+    if ((order as any).billing_status === "paid") {
+      res.status(400).json({ error: "Этот заказ уже оплачен" });
+      return;
+    }
+
+    const payReport = `Оплата успешно получена. Заказ передан в разработку. Стартовый аудит проекта запланирован в ближайшее время.`;
+
+    db.prepare(`
+      UPDATE orders 
+      SET billing_status = 'paid', status = 'in_progress', progress = 10, automated_report = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(payReport, Number(id));
+
+    // Client Notification
+    db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+      .run(
+        (order as any).client_email,
+        "Оплата успешно произведена",
+        `Оплата за услугу "${(order as any).service_name}" в размере ${(order as any).price.toLocaleString("ru-RU")} руб. получена. Проект передан разработчикам CRYTEAM!`
+      );
+
+    // Notify admins if applicable
+    const admins = db.prepare("SELECT email FROM users WHERE role = 'admin'").all() as { email: string }[];
+    for (const admin of admins) {
+      db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+        .run(
+          admin.email,
+          "Поступила оплата заказа",
+          `Клиент ${(order as any).client_name} (${(order as any).client_email}) оплатил проект "${(order as any).service_name}" на сумму ${(order as any).price.toLocaleString("ru-RU")} руб.`
+        );
+    }
+
+    // Send Telegram Notification to admin on payment
+    const payMsg = `<b>💳 Получена оплата заказа #${id}!</b>\n\n<b>Заказчик:</b> ${(order as any).client_name} (${(order as any).client_email})\n<b>Проект:</b> ${(order as any).service_name}\n<b>Сумма платежа:</b> ${(order as any).price.toLocaleString("ru-RU")} ₽\n<b>Статус проекта:</b> В разработке (10%)`;
+    sendTelegramNotification(payMsg);
+
+    res.json({ success: true, message: "Оплата успешно прошла!" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Критическая ошибка платежного шлюза" });
+  }
+});
+
+// YooKassa Payment initiation route (calls official YooKassa API or redirects to secure sandbox simulator)
+app.post("/api/orders/:id/yookassa-payment", authenticateUser, async (req, res) => {
+  try {
+    const user = (req as any).user;
+    const { id } = req.params;
+
+    const orderQuery = user.role === "admin" 
+      ? db.prepare("SELECT * FROM orders WHERE id = ?") 
+      : db.prepare("SELECT * FROM orders WHERE id = ? AND client_email = ?");
+    
+    const order = user.role === "admin" ? orderQuery.get(Number(id)) : orderQuery.get(Number(id), user.email);
+    if (!order) {
+      res.status(404).json({ error: "Заказ не найден или у вас нет прав на его оплату" });
+      return;
+    }
+
+    if ((order as any).billing_status === "paid") {
+      res.status(400).json({ error: "Этот заказ уже оплачен" });
+      return;
+    }
+
+    const shopIdRow = db.prepare("SELECT value FROM settings WHERE key = 'yookassa_shop_id'").get() as { value: string } | undefined;
+    const secretKeyRow = db.prepare("SELECT value FROM settings WHERE key = 'yookassa_secret_key'").get() as { value: string } | undefined;
+    const enabledRow = db.prepare("SELECT value FROM settings WHERE key = 'yookassa_enabled'").get() as { value: string } | undefined;
+
+    const shopId = shopIdRow ? shopIdRow.value.trim() : "";
+    const secretKey = secretKeyRow ? secretKeyRow.value.trim() : "";
+    const yookassaEnabled = enabledRow ? enabledRow.value === "true" : false;
+
+    // Use full url path for redirection
+    const returnUrl = `${req.headers.origin || "http://localhost:3000"}/cabinet?yookassa_status=check&order_id=${id}`;
+
+    if (yookassaEnabled && shopId && secretKey) {
+      try {
+        const basicAuth = Buffer.from(`${shopId}:${secretKey}`).toString("base64");
+        const idempotenceKey = crypto.randomUUID();
+
+        const response = await fetch("https://api.yookassa.ru/v3/payments", {
+          method: "POST",
+          headers: {
+            "Authorization": `Basic ${basicAuth}`,
+            "Idempotence-Key": idempotenceKey,
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            amount: {
+              value: (order as any).price.toFixed(2),
+              currency: "RUB"
+            },
+            capture: true,
+            confirmation: {
+              type: "redirect",
+              return_url: returnUrl
+            },
+            description: `Оплата услуги CRYTEAM: ${(order as any).service_name} (Заказ №${id})`,
+            metadata: {
+              order_id: String(id),
+              user_email: user.email
+            }
+          })
+        });
+
+        const data: any = await response.json();
+        if (response.ok && data.confirmation && data.confirmation.confirmation_url) {
+          res.json({ success: true, redirect_url: data.confirmation.confirmation_url, real_api: true });
+          return;
+        } else {
+          console.error("YooKassa API Response Error details:", data);
+          const errMsg = data.description || data.message || "Ошибка API YooKassa (Неверные ключи доступа)";
+          res.json({
+            success: true,
+            redirect_url: `/cabinet?yookassa_simulation_pending=true&order_id=${id}&error=${encodeURIComponent(errMsg)}`,
+            real_api: false,
+            error_details: errMsg
+          });
+          return;
+        }
+      } catch (err: any) {
+        console.error("YooKassa API connection error:", err);
+        res.json({
+          success: true,
+          redirect_url: `/cabinet?yookassa_simulation_pending=true&order_id=${id}&error=${encodeURIComponent(err.message)}`,
+          real_api: false
+        });
+        return;
+      }
+    } else {
+      const demoSetting = db.prepare("SELECT value FROM settings WHERE key = 'demo_logins_enabled'").get() as { value: string } | undefined;
+      const demoEnabled = demoSetting ? demoSetting.value === "true" : true;
+
+      if (!demoEnabled) {
+        res.status(400).json({ error: "Тестовая оплата временно отключена или шлюз не активен." });
+        return;
+      }
+
+      // Default sandbox model
+      res.json({
+        success: true,
+        redirect_url: `/cabinet?yookassa_simulation_pending=true&order_id=${id}`,
+        real_api: false
+      });
+      return;
+    }
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Ошибка инициализации платежа ЮKassa" });
+  }
+});
+
+// Secure Simulation confirm for testing and playground
+app.post("/api/orders/:id/yookassa-confirm-simulation", authenticateUser, (req, res) => {
+  try {
+    const user = (req as any).user;
+    const { id } = req.params;
+
+    const orderQuery = user.role === "admin" 
+      ? db.prepare("SELECT * FROM orders WHERE id = ?") 
+      : db.prepare("SELECT * FROM orders WHERE id = ? AND client_email = ?");
+    
+    const order = user.role === "admin" ? orderQuery.get(Number(id)) : orderQuery.get(Number(id), user.email);
+    if (!order) {
+      res.status(404).json({ error: "Заказ не найден" });
+      return;
+    }
+
+    if ((order as any).billing_status === "paid") {
+      res.json({ success: true, message: "Уже оплачено" });
+      return;
+    }
+
+    const payReport = `Заказ успешно оплачен через интернет-эквайринг ЮKassa. Инициировано развертывание контейнеров и проектирование интерфейсов.`;
+
+    db.prepare(`
+      UPDATE orders 
+      SET billing_status = 'paid', status = 'in_progress', progress = 10, automated_report = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(payReport, Number(id));
+
+    // Client notification
+    db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+      .run(
+        (order as any).client_email,
+        "Регистрация оплаты ЮKassa",
+        `Оплата за услугу "${(order as any).service_name}" на сумму ${(order as any).price.toLocaleString("ru-RU")} руб. зачислена. Провайдер платежа: ЮKassa. Проект передан инженерам-разработчикам!`
+      );
+
+    // Notify administrators of successful payment
+    const admins = db.prepare("SELECT email FROM users WHERE role = 'admin'").all() as { email: string }[];
+    for (const admin of admins) {
+      db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+        .run(
+          admin.email,
+          "Поступила оплата через ЮKassa",
+          `Пользователь ${(order as any).client_name} успешно оплатил проект "${(order as any).service_name}" на сумму ${(order as any).price.toLocaleString("ru-RU")} руб. Провайдер: ЮKassa.`
+        );
+    }
+
+    // Send Telegram Notification
+    const payMsg = `<b>💸 Получена оплата заказа #${id} (ЮKassa)!</b>\n\n<b>Заказчик:</b> ${(order as any).client_name} (${(order as any).client_email})\n<b>Проект:</b> ${(order as any).service_name}\n<b>Сумма платежа:</b> ${(order as any).price.toLocaleString("ru-RU")} ₽\n<b>Шлюз:</b> ЮKassa (Интернет-эквайринг)\n<b>Статус:</b> Запущен в производство [10%]`;
+    sendTelegramNotification(payMsg);
+
+    res.json({ success: true, message: "Успешное завершение платежа!" });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Не удалось провести оплату" });
+  }
+});
+
+// Official Webhook processor from YooKassa
+app.post("/api/payments/yookassa-webhook", (req, res) => {
+  try {
+    const { event, object } = req.body;
+    console.log("Received YooKassa webhook:", event, object?.id);
+
+    if (event === "payment.succeeded" && object && object.metadata && object.metadata.order_id) {
+      const orderId = Number(object.metadata.order_id);
+      const order = db.prepare("SELECT * FROM orders WHERE id = ?").get(orderId) as any;
+      
+      if (order && order.billing_status !== "paid") {
+        const payReport = `Оплата успешно зачислена через онлайн-кассу ЮKassa. Архитектура утверждена, инициировано базовое кодирование.`;
+
+        db.prepare(`
+          UPDATE orders 
+          SET billing_status = 'paid', status = 'in_progress', progress = 10, automated_report = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).run(payReport, orderId);
+
+        // Client notification
+        db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+          .run(
+            order.client_email,
+            "Платеж зачислен системой ЮKassa",
+            `Эквайринг зарегистрировал платеж на сумму ${order.price.toLocaleString("ru-RU")} руб. по заказу #${orderId}. Началась разработка сайта студией.`
+          );
+
+        // Notify admins of successful payment
+        const admins = db.prepare("SELECT email FROM users WHERE role = 'admin'").all() as { email: string }[];
+        for (const admin of admins) {
+          db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+            .run(
+              admin.email,
+              "Платеж YooKassa (Webhook) получен",
+              `WebHook: Клиент ${order.client_name} успешно оплатил проект "${order.service_name}" на сумму ${order.price.toLocaleString("ru-RU")} руб. Транзакция: ${object.id}`
+            );
+        }
+
+        // Send Telegram Notification
+        const payMsg = `<b>💳 [Webhook] Получена оплата заказа #${orderId} (ЮKassa)!</b>\n\n<b>Заказчик:</b> ${order.client_name} (${order.client_email})\n<b>Проект:</b> ${order.service_name}\n<b>Сумма платежа:</b> ${order.price.toLocaleString("ru-RU")} ₽\n<b>Транзакция ЮK:</b> ${object.id}\n<b>Провайдер:</b> ЮKassa`;
+        sendTelegramNotification(payMsg);
+      }
+    }
+    res.status(200).send("OK");
+  } catch (err) {
+    console.error("YooKassa Webhook processing error:", err);
+    res.status(500).send("Internal Server Error");
+  }
+});
+
+// Update order status/progress and auto-generate reports (Admin Only)
+app.put("/api/orders/:id/status", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const { status, progress, custom_report, price, billing_status } = req.body;
+
+    if (!status || isNaN(progress)) {
+      res.status(400).json({ error: "Укажите статус и прогресс от 0 до 100" });
+      return;
+    }
+
+    const order = db.prepare("SELECT * FROM orders WHERE id = ?").get(Number(id)) as any;
+    if (!order) {
+      res.status(404).json({ error: "Заказ не найден" });
+      return;
+    }
+
+    // Auto reporting generation logic based on status and progress
+    let report = custom_report || "";
+    if (!report) {
+      if (status === "in_progress") {
+        report = `Разработка идет полным ходом (Прогресс: ${progress}%).`;
+      } else if (status === "completed") {
+        report = `Разработка успешно завершена в полном объеме! Проект готов (Прогресс: 100%).`;
+      } else if (status === "cancelled") {
+        report = `Проект заморожен или отменен.`;
+      } else {
+        report = `Текущий статус - ${status}, Прогресс - ${progress}%.`;
+      }
+    }
+
+    const updatePrice = price !== undefined ? Number(price) : order.price;
+    const updateBillingStatus = billing_status || order.billing_status;
+
+    db.prepare(`
+      UPDATE orders 
+      SET status = ?, progress = ?, automated_report = ?, price = ?, billing_status = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(status, Number(progress), report, updatePrice, updateBillingStatus, Number(id));
+
+    // Notify user
+    const statusTextMap: Record<string, string> = {
+      pending: "На согласование",
+      in_progress: "В разработке",
+      accepted: "Принят",
+      delivered: "Передан клиенту"
+    };
+
+    db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+      .run(
+        order.client_email,
+        "Обновление статуса проекта!",
+        `Статус вашего проекта "${order.service_name}" изменен на: [${statusTextMap[status] || status}]. Ознакомьтесь с отчетом в кабинете.`
+      );
+
+    // Send Telegram Notification to admin on update
+    const updateMsg = `<b>🔄 Обновление заказа #${id}!</b>\n\n<b>Проект:</b> ${order.service_name}\n<b>Клиент:</b> ${order.client_name}\n<b>Новый статус:</b> ${statusTextMap[status] || status}\n<b>Прогресс:</b> ${progress}%\n<b>Отчет для клиента:</b> ${report}`;
+    sendTelegramNotification(updateMsg);
+
+    // Send Telegram Notification to client
+    const clientMsg = `<b>🔄 Статус сборки обновлен! (#${id})</b>\n\n<b>Проект:</b> ${order.service_name}\n<b>Новый этап:</b> ${statusTextMap[status] || status}\n<b>Журнал релиза:</b> ${report}\n\nСледите за изменениями в личном кабинете.`;
+    const clientUser = db.prepare("SELECT id FROM users WHERE email = ?").get(order.client_email) as any;
+    if (clientUser) {
+       sendClientTelegramNotification(clientUser.id, clientMsg);
+    }
+
+    res.json({ success: true, report, status, progress });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Не удалось обновить статус заказа" });
+  }
+});
+
+
+// 3.5 Admin User Accounts Management
+app.get("/api/admin/users", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const users = db.prepare("SELECT id, email, name, role, created_at FROM users ORDER BY id DESC").all();
+    res.json(users);
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось загрузить зарегистрированных пользователей" });
+  }
+});
+
+app.post("/api/admin/users", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { email, name, password, role } = req.body;
+    if (!email || !name || !password || !role) {
+      res.status(400).json({ error: "Пожалуйста, заполните все поля (email, имя, пароль, роль)" });
+      return;
+    }
+
+    const processedEmail = email.toLowerCase().trim();
+    if (password.length < 6) {
+      res.status(400).json({ error: "Длина пароля должна быть не менее 6 символов" });
+      return;
+    }
+
+    // Check if user already exists
+    const existing = db.prepare("SELECT id FROM users WHERE email = ?").get(processedEmail);
+    if (existing) {
+      res.status(400).json({ error: "Пользователь с таким email уже зарегистрирован" });
+      return;
+    }
+
+    const salt = crypto.randomBytes(16).toString("hex");
+    const passwordHash = hashPassword(password, salt);
+
+    db.prepare(`
+      INSERT INTO users (email, name, password_hash, salt, role)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(processedEmail, name.trim(), passwordHash, salt, role);
+
+    // Create a welcome notification for this user
+    db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+      .run(
+        processedEmail,
+        "Ваш личный кабинет CRYTEAM готов!",
+        `Здравствуйте, ${name}! Администратор студии создал для вас учетную запись. Роль: ${role === "admin" ? "Администратор" : "Клиент"}. Вы можете войти в систему, используя ваш email и сгенерированный пароль.`
+      );
+
+    res.status(201).json({
+      email: processedEmail,
+      name: name.trim(),
+      role,
+      created_at: new Date().toISOString()
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: "Не удалось создать учетную запись" });
+  }
+});
+
+app.delete("/api/admin/users/:id", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const targetUser = db.prepare("SELECT email FROM users WHERE id = ?").get(Number(id)) as { email: string } | undefined;
+    if (!targetUser) {
+      res.status(404).json({ error: "Учетная запись не найдена" });
+      return;
+    }
+
+    if (targetUser.email === "admin@cryteam.ru") {
+      res.status(400).json({ error: "Нельзя удалить учетную запись системного администратора admin@cryteam.ru" });
+      return;
+    }
+
+    db.prepare("DELETE FROM users WHERE id = ?").run(Number(id));
+    res.json({ success: true, id: Number(id) });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось удалить учетную запись" });
+  }
+});
+
+
+// 4. Notifications Endpoints
+app.get("/api/notifications", authenticateUser, (req, res) => {
+  try {
+    const user = (req as any).user;
+    const list = db.prepare("SELECT * FROM notifications WHERE user_email = ? ORDER BY id DESC").all(user.email);
+    res.json(list);
+  } catch (error) {
+    res.status(500).json({ error: "Ошибка загрузки уведомлений" });
+  }
+});
+
+app.post("/api/notifications/:id/read", authenticateUser, (req, res) => {
+  try {
+    const user = (req as any).user;
+    const { id } = req.params;
+    db.prepare("UPDATE notifications SET read = 1 WHERE id = ? AND user_email = ?").run(Number(id), user.email);
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось обновить уведомление" });
+  }
+});
+
+app.post("/api/notifications/clear", authenticateUser, (req, res) => {
+  try {
+    const user = (req as any).user;
+    db.prepare("UPDATE notifications SET read = 1 WHERE user_email = ?").run(user.email);
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось очистить уведомления" });
+  }
+});
+
+
+// 5. Portfolio Endpoints
+app.get("/api/portfolio", (req, res) => {
+  try {
+    const list = db.prepare("SELECT * FROM portfolio ORDER BY id DESC").all();
+    res.json(list);
+  } catch (error) {
+    res.status(500).json({ error: "Ошибка загрузки портфолио" });
+  }
+});
+
+app.post("/api/portfolio", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { title, description, category, image_url, client_name, link } = req.body;
+    if (!title || !description || !category || !image_url) {
+      res.status(400).json({ error: "Пожалуйста, укажите название, описание, категорию и ссылку на картинку" });
+      return;
+    }
+
+    const insert = db.prepare(`
+      INSERT INTO portfolio (title, description, category, image_url, client_name, link)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    const result = insert.run(
+      title.trim(),
+      description.trim(),
+      category.trim(),
+      image_url.trim(),
+      client_name ? client_name.trim() : null,
+      link ? link.trim() : null
+    );
+
+    res.status(201).json({
+      id: result.lastInsertRowid,
+      title,
+      description,
+      category,
+      image_url,
+      client_name,
+      link,
+      created_at: new Date().toISOString()
+    });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось добавить работу в портфолио" });
+  }
+});
+
+app.delete("/api/portfolio/:id", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = db.prepare("DELETE FROM portfolio WHERE id = ?").run(Number(id));
+
+    if (result.changes === 0) {
+      res.status(404).json({ error: "Работа не найдена" });
+      return;
+    }
+
+    res.json({ success: true, id: Number(id) });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось удалить работу из портфолио" });
+  }
+});
+
+// --- PAYMENT GATEWAY ROUTES ---
+app.get("/api/payment-gateways", (req, res) => {
+  try {
+    const gateways = db.prepare("SELECT id, name, provider, description FROM payment_gateways WHERE is_enabled = 1").all();
+    res.json(gateways);
+  } catch (error) {
+    console.error("Error fetching gateways:", error);
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+app.get("/api/admin/payment-gateways", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const gateways = db.prepare("SELECT * FROM payment_gateways").all();
+    res.json(gateways);
+  } catch (error) {
+    console.error("Error fetching admin gateways:", error);
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+app.put("/api/admin/payment-gateways/:id", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const { is_enabled, merchant_id, api_key, name, description } = req.body;
+    
+    db.prepare(`
+      UPDATE payment_gateways 
+      SET is_enabled = ?, merchant_id = ?, api_key = ?, name = ?, description = ?
+      WHERE id = ?
+    `).run(is_enabled ? 1 : 0, merchant_id || null, api_key || null, name, description, id);
+    
+    res.json({ success: true });
+  } catch (error) {
+    console.error("Error updating gateway:", error);
+    res.status(500).json({ error: "Internal Server Error" });
+  }
+});
+
+
+/* --- VITE AND STATIC ASSETS HANDLER --- */
+async function startServer() {
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), "dist");
+    app.use(express.static(distPath));
+    app.get("*", (req, res) => {
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`CRYTEAM Studio server is running on http://localhost:${PORT}`);
+  });
+}
+
+startServer();

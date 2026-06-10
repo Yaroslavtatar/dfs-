@@ -1,0 +1,6 @@
+{
+  "name": "CRYTEAM Studio",
+  "description": "Современный сайт студии веб-разработки CRYTEAM с личным кабинетом клиента, админ-панелью, каталогом услуг, портфолио, уведомлениями и интеграцией платежей.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
