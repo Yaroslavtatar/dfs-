@@ -108,9 +108,10 @@ export default function AdminPanel({
 
   const fetchGateways = async () => {
     setLoadingGateways(true);
+    const crytoken = localStorage.getItem("cryteam_token");
     try {
       const res = await fetch("/api/admin/payment-gateways", {
-        headers: { "Authorization": `Bearer ${localStorage.getItem("token")}` }
+        headers: { "x-auth-token": crytoken || "" }
       });
       const data = await res.json();
       if (Array.isArray(data)) {
@@ -124,12 +125,13 @@ export default function AdminPanel({
   };
 
   const handleUpdateGateway = async (id: string, updates: any) => {
+    const crytoken = localStorage.getItem("cryteam_token");
     try {
       const res = await fetch(`/api/admin/payment-gateways/${id}`, {
         method: "PUT",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${localStorage.getItem("token")}`
+          "x-auth-token": crytoken || ""
         },
         body: JSON.stringify(updates)
       });
@@ -525,7 +527,7 @@ export default function AdminPanel({
                 : "border-transparent text-neutral-400 hover:text-[#1A1A1A]"
           }`}
         >
-          <CreditCard size={13} /> Шлюзы и Уведомления
+          <CreditCard size={13} /> Эквайринг ЮKassa
         </button>
         <button
           onClick={() => setActiveTab("crm")}
@@ -1345,6 +1347,11 @@ export default function AdminPanel({
                 </div>
               ) : (
                 <div className="space-y-6">
+                  {gateways.length === 0 && (
+                    <div className="text-center py-10 border border-dashed border-neutral-300 rounded-2xl text-xs text-neutral-500">
+                      Конфигурация ЮKassa не найдена в базе данных. Пожалуйста, обратитесь к системному администратору.
+                    </div>
+                  )}
                   {gateways.map((gw) => (
                     <div key={gw.id} className={`p-4 rounded-2xl border transition-all ${
                       isCyber ? "bg-[#030614]/40 border-slate-900" : "bg-neutral-50 border-neutral-200"

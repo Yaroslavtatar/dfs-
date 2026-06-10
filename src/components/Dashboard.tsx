@@ -80,9 +80,9 @@ export default function Dashboard({
 
   const handleConnectTelegram = async () => {
     try {
-      const dbToken = localStorage.getItem("auth_token") || "";
+      const dbToken = localStorage.getItem("cryteam_token") || "";
       const res = await fetch("/api/user/telegram-link", {
-        headers: { "Authorization": `Bearer ${dbToken}` }
+        headers: { "x-auth-token": dbToken }
       });
       const data = await res.json();
       if (data.link) {

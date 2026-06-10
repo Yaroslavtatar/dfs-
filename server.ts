@@ -157,10 +157,10 @@ db.exec(`
   );
 `);
 
-// Seed only YooKassa
+// Enforcement: Only YooKassa allowed
+db.prepare("DELETE FROM payment_gateways WHERE provider != 'yookassa'").run();
 const gatewayCount = db.prepare("SELECT COUNT(*) as count FROM payment_gateways").get() as { count: number };
-if (gatewayCount.count === 0 || gatewayCount.count > 1) {
-  db.prepare("DELETE FROM payment_gateways").run();
+if (gatewayCount.count === 0) {
   db.prepare(`
     INSERT INTO payment_gateways (id, name, is_enabled, provider, description)
     VALUES 
