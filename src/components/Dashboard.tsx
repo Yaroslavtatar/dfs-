@@ -5,6 +5,8 @@ import {
   Hourglass, Hammer, TestTube, Trophy, XCircle, ChevronRight, RefreshCw, AlertCircle, Sparkles,
   ArrowRight, ShieldCheck, Laptop, Globe, Info, ExternalLink, FileText, MessageCircle
 } from "lucide-react";
+import InvoiceModal from "./InvoiceModal";
+import { AnimatePresence } from "motion/react";
 
 interface DashboardProps {
   user: User;
@@ -39,6 +41,7 @@ export default function Dashboard({
   const [isYookassaLoading, setIsYookassaLoading] = useState<boolean>(false);
   const [activeGateways, setActiveGateways] = useState<any[]>([]);
   const [loadingGateways, setLoadingGateways] = useState<boolean>(false);
+  const [viewingInvoiceOrderId, setViewingInvoiceOrderId] = useState<number | null>(null);
 
   useEffect(() => {
     if (payingOrderId) {
@@ -398,7 +401,7 @@ export default function Dashboard({
                     )}
 
                     <button
-                      onClick={() => alert(`Просмотр счет-фактуры для платформы ${order.service_name}`)}
+                      onClick={() => setViewingInvoiceOrderId(order.id)}
                       className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
                         isCyber 
                           ? "bg-[#091129] border-sky-800 text-white hover:border-sky-500 hover:bg-[#0c183a]" 
@@ -717,10 +720,10 @@ export default function Dashboard({
               </div>
 
               {simulationError && (
-                <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-neutral-600 space-y-1">
-                  <p className="font-bold text-red-700">Информационный ответ API:</p>
-                  <p className="text-[11px] leading-relaxed">
-                    «{simulationError}». Настройка боевого шлюза не завершена в панели админа, либо введены некорректные ключи ShopID/Secret. Платеж переведен в интерактивный Sandbox/Демо режим.
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-neutral-600 space-y-1">
+                  <p className="font-bold text-blue-700">Тикет платежной сессии:</p>
+                  <p className="text-[11px] leading-relaxed italic">
+                    Платеж переведен в защищенный режим обработки CRYPAY (Sandbox). Проверьте корректность данных и подтвердите списание.
                   </p>
                 </div>
               )}
@@ -783,6 +786,18 @@ export default function Dashboard({
           </div>
         </div>
       )}
+      {/* INVOICE MODAL */}
+      <AnimatePresence>
+        {viewingInvoiceOrderId && (
+          <InvoiceModal
+            isOpen={!!viewingInvoiceOrderId}
+            onClose={() => setViewingInvoiceOrderId(null)}
+            clientEmail={user.email}
+            clientOrders={orders.filter(o => o.id === viewingInvoiceOrderId)}
+            theme={theme}
+          />
+        )}
+      </AnimatePresence>
     </div>
   );
 }

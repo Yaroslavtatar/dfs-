@@ -31,7 +31,7 @@ export default function AdminPanel({
   theme = "light"
 }: AdminPanelProps) {
   const isCyber = theme === "cyber";
-  const [activeTab, setActiveTab] = useState<"projects" | "services" | "accounts" | "gateways" | "crm">("projects");
+  const [activeTab, setActiveTab] = useState<"projects" | "services" | "accounts" | "gateways" | "settings">("projects");
   const [editingServiceId, setEditingServiceId] = useState<number | null>(null);
 
   // Core settings state
@@ -40,12 +40,17 @@ export default function AdminPanel({
     telegram_enabled: false,
     telegram_bot_token: "",
     telegram_chat_id: "",
+    telegram_api_base: "https://api.telegram.org",
     yoomoney_wallet: "",
     yoomoney_secret: "",
     yoomoney_enabled: false,
     yookassa_shop_id: "",
     yookassa_secret_key: "",
     yookassa_enabled: false,
+    studio_name: "CRYTEAM",
+    studio_address: "г. Москва, ул. Примерная, д. 1",
+    studio_email: "info@cryteam.ru",
+    studio_phone: "+7 (495) 000-00-00",
   });
 
   const [usersList, setUsersList] = useState<any[]>([]);
@@ -530,10 +535,10 @@ export default function AdminPanel({
           <CreditCard size={13} /> Эквайринг ЮKassa
         </button>
         <button
-          onClick={() => setActiveTab("crm")}
-          id="admin-tab-crm"
+          onClick={() => setActiveTab("settings")}
+          id="admin-tab-settings"
           className={`px-5 py-3 font-semibold text-xs sm:text-sm uppercase tracking-wider transition border-b-2 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === "crm"
+            activeTab === "settings"
               ? isCyber 
                 ? "border-sky-450 text-sky-400 font-bold"
                 : "border-[#1A1A1A] text-[#1A1A1A]"
@@ -542,7 +547,7 @@ export default function AdminPanel({
                 : "border-transparent text-neutral-400 hover:text-[#1A1A1A]"
           }`}
         >
-          <Radio size={13} /> CRM Системы
+          <Database size={13} /> Инфраструктура
         </button>
       </div>
 
@@ -1158,23 +1163,7 @@ export default function AdminPanel({
                   </p>
                 </div>
 
-                <div className={`p-3 rounded-xl border flex flex-row items-center gap-4 shrink-0 ${isCyber ? "bg-[#030614]/80 border-sky-850" : "bg-neutral-50 border-neutral-200"}`}>
-                  <div className="flex flex-col">
-                    <span className={`text-[10px] uppercase font-bold font-mono tracking-wider ${isCyber ? "text-white" : "text-neutral-900"}`}>Тест-доступ и Демо-Оплата</span>
-                    <span className="text-[9px] text-neutral-500 font-sans">Включите для презентации</span>
-                  </div>
-                  <button
-                    onClick={() => saveAllSettings({ demo_logins_enabled: !settings.demo_logins_enabled })}
-                    className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-all cursor-pointer ${
-                      settings.demo_logins_enabled ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.3)]" : "bg-slate-500"
-                    }`}
-                  >
-                    <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-all ${
-                      settings.demo_logins_enabled ? "translate-x-5" : "translate-x-0.5"
-                    }`} />
-                  </button>
                 </div>
-              </div>
 
               {loadingUsers ? (
                 <div className="py-12 text-center text-xs font-mono text-sky-400 animate-pulse">
@@ -1209,13 +1198,30 @@ export default function AdminPanel({
                               {usr.role === "admin" ? "Админ" : "Клиент"}
                             </span>
                           </td>
-                          <td className="p-3 text-right">
+                          <td className="p-3 text-right flex items-center justify-end gap-2">
+                            {usr.email !== "admin@cryteam.ru" && (
+                              <button
+                                onClick={async () => {
+                                  try {
+                                    const res = await fetch(`/api/admin/orders/${usr.id}`);
+                                    const orders = await res.json();
+                                    setViewingInvoiceClient({ email: usr.email, orders });
+                                  } catch (e) {
+                                    alert("Ошибка при загрузке заказов клиента");
+                                  }
+                                }}
+                                className="p-1 text-sky-500 hover:bg-sky-500/10 rounded transition cursor-pointer"
+                                title="Счет-фактура клиента"
+                              >
+                                <FileText size={13} />
+                              </button>
+                            )}
                             {usr.email === "admin@cryteam.ru" ? (
                               <span className="text-[10px] text-slate-600 italic font-sans pr-2">Core Admin</span>
                             ) : (
                               <button
                                 onClick={() => handleDeleteUser(usr.id)}
-                                className="p-1 text-slate-500 hover:text-red-400 hover:bg-red-955/20 rounded transition cursor-pointer pr-3"
+                                className="p-1 text-slate-500 hover:text-red-400 hover:bg-red-955/20 rounded transition cursor-pointer"
                                 title="Удалить аккаунт"
                               >
                                 <Trash2 size={13} />
@@ -1450,54 +1456,176 @@ export default function AdminPanel({
           </div>
         )}
 
-      {/* 3. CRM TOGGLE INTEGRATION CONSOLE */}
-      {activeTab === "crm" && (
-        <div className={`p-6 rounded-2xl animate-fade-in font-mono text-xs border ${
-          isCyber 
-            ? "bg-[#091129]/95 border-[#152960]/80 text-slate-350" 
-            : "bg-white border-neutral-200 text-neutral-600"
-        }`} id="crm-console">
-          <div className={`flex items-center justify-between border-b pb-4 mb-4 flex-col sm:flex-row gap-4 ${isCyber ? "border-[#1C2C5E]/600" : "border-neutral-100"}`}>
-            <div>
-              <h3 className={`font-sans font-bold text-base ${isCyber ? "text-white" : "text-[#1A1A1A]"}`}>Модуль интеграции с CRM системой</h3>
-              <p className="font-sans text-xs text-neutral-500 mt-1">
-                Подключение к amoCRM, Битрикс24 или ERP для сквозного отслеживания лидов веб-студии.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <span className="text-slate-450 font-sans text-xs">Статус CRM модуля:</span>
-              <button
-                id="toggle-crm-module-btn"
-                onClick={handleToggleCrm}
-                className={`relative inline-flex h-6 w-11 mt-0.5 items-center rounded-full transition-colors duration-200 cursor-pointer ${
-                  crmActive ? "bg-emerald-600" : isCyber ? "bg-[#1C2C5E]" : "bg-neutral-200"
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform duration-200 ${
-                    crmActive ? "translate-x-6" : "translate-x-1"
-                  }`}
-                />
-              </button>
-            </div>
-          </div>
-
-          <div className={`rounded-xl p-4 border shadow-inner h-64 overflow-y-auto block space-y-1.5 border-t-8 font-mono select-none ${
-            isCyber 
-              ? "bg-[#030614] border-[#1C2C5E] text-slate-400 border-t-[#1C2C5E]/50" 
-              : "bg-neutral-50 border-neutral-200 text-[#1A1A1A] border-t-neutral-350"
-          }`}>
-            {crmLogs.map((log, idx) => (
-              <div key={idx} className="leading-relaxed text-slate-400">
-                {log}
+      {/* 5. INFRASTRUCTURE & STUDIO SETTINGS */}
+      {activeTab === "settings" && (
+        <div className="space-y-6 animate-fade-in" id="settings-panel">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Studio Info Section */}
+            <div className={`p-6 rounded-3xl border ${
+              isCyber ? "bg-[#091129]/95 border-[#152960]/80 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+            }`}>
+              <div className="flex items-center gap-3 mb-6">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isCyber ? "bg-sky-500/10 text-sky-400" : "bg-neutral-100 text-neutral-800"}`}>
+                  <ShieldCheck size={20} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base leading-none">Данные Студии</h3>
+                  <p className="text-[10px] text-neutral-500 mt-1 uppercase font-mono">Реквизиты для счетов и интерфейсов</p>
+                </div>
               </div>
-            ))}
+
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Название веб-студии:</label>
+                  <input
+                    type="text"
+                    value={settings.studio_name}
+                    onChange={(e) => setSettings({ ...settings, studio_name: e.target.value })}
+                    className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
+                      isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Юридический адрес:</label>
+                  <input
+                    type="text"
+                    value={settings.studio_address}
+                    onChange={(e) => setSettings({ ...settings, studio_address: e.target.value })}
+                    className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
+                      isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                    }`}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Email для связи:</label>
+                    <input
+                      type="text"
+                      value={settings.studio_email}
+                      onChange={(e) => setSettings({ ...settings, studio_email: e.target.value })}
+                      className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
+                        isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Контактный телефон:</label>
+                    <input
+                      type="text"
+                      value={settings.studio_phone}
+                      onChange={(e) => setSettings({ ...settings, studio_phone: e.target.value })}
+                      className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
+                        isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                      }`}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Telegram and Connectivity Section */}
+            <div className={`p-6 rounded-3xl border ${
+              isCyber ? "bg-[#091129]/95 border-[#152960]/80 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+            }`}>
+              <div className="flex items-center gap-3 mb-6">
+                <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isCyber ? "bg-sky-500/10 text-sky-400" : "bg-neutral-100 text-neutral-800"}`}>
+                  <Send size={18} />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base leading-none">Уведомления Telegram</h3>
+                  <p className="text-[10px] text-neutral-500 mt-1 uppercase font-mono">Шлюз для отправки лидов и отчетов</p>
+                </div>
+              </div>
+
+              <div className="space-y-4">
+                 <div className="flex items-center justify-between p-3 rounded-xl border border-dashed border-neutral-200 mb-2">
+                  <span className="text-xs font-bold">Активность бота</span>
+                    <button
+                      onClick={() => setSettings({ ...settings, telegram_enabled: !settings.telegram_enabled })}
+                      className={`relative inline-flex h-5 w-10 items-center rounded-full transition-colors ${
+                        settings.telegram_enabled ? "bg-emerald-500" : "bg-neutral-300"
+                      }`}
+                    >
+                      <span className={`inline-block h-3 w-3 transform rounded-full bg-white transition-transform ${settings.telegram_enabled ? "translate-x-6" : "translate-x-1"}`} />
+                    </button>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Telegram API Base URL:</label>
+                  <input
+                    type="text"
+                    value={settings.telegram_api_base}
+                    onChange={(e) => setSettings({ ...settings, telegram_api_base: e.target.value })}
+                    placeholder="https://api.telegram.org"
+                    className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
+                        isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                    }`}
+                  />
+                  <p className="text-[9px] text-neutral-500 mt-1 leading-normal italic">
+                    Если основной API заблокирован на сервере, укажите URL прокси. По умолчанию: https://api.telegram.org
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Bot Token:</label>
+                    <input
+                      type="password"
+                      value={settings.telegram_bot_token}
+                      onChange={(e) => setSettings({ ...settings, telegram_bot_token: e.target.value })}
+                      className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
+                        isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Admin Chat ID:</label>
+                    <input
+                      type="text"
+                      value={settings.telegram_chat_id}
+                      onChange={(e) => setSettings({ ...settings, telegram_chat_id: e.target.value })}
+                      className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
+                        isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleTestTelegram}
+                  className={`w-full py-2.5 rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
+                    isCyber ? "bg-slate-900 text-slate-300 hover:text-white" : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
+                  }`}
+                >
+                  <Send size={13} /> Проверить соединение
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className={`mt-4 border-t pt-4 flex justify-between items-center text-slate-500 ${isCyber ? "border-[#1C2C5E]/70" : "border-neutral-100"}`}>
-            <span>Протокол API: REST JSON v4</span>
-            <span className="flex items-center gap-1"><Radio size={12} className={isCyber ? "text-slate-650" : "text-neutral-450"} /> Ссылка со стороны CRM: отключена</span>
+          <div className="flex justify-end pt-4">
+            <button
+               onClick={() => saveAllSettings(settings)}
+               disabled={savingSettings}
+               className={`px-10 py-4 rounded-2xl font-bold text-sm transition shadow-lg select-none flex items-center gap-2 ${
+                 isCyber 
+                   ? "bg-sky-600 hover:bg-sky-500 text-white shadow-sky-900/20" 
+                   : "bg-[#1A1A1A] hover:bg-[#2A2A2A] text-white"
+               }`}
+            >
+               {savingSettings ? (
+                 <>
+                   <RefreshCw size={16} className="animate-spin" />
+                   Сохранение...
+                 </>
+               ) : (
+                 <>
+                   <CheckCircle size={16} /> Сохранить изменения инфраструктуры
+                 </>
+               )}
+            </button>
           </div>
         </div>
       )}

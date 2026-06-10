@@ -12,7 +12,9 @@ let currentBotToken = "";
 function setupTelegramBot() {
   try {
     const tokenRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_bot_token'").get() as { value: string } | undefined;
+    const baseRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_api_base'").get() as { value: string } | undefined;
     const botToken = tokenRow ? tokenRow.value.trim() : "";
+    const apiBase = baseRow ? baseRow.value.trim() : "https://api.telegram.org";
     
     if (!botToken || botToken === currentBotToken) return;
 
@@ -22,7 +24,7 @@ function setupTelegramBot() {
     }
     
     currentBotToken = botToken;
-    tgBot = new TelegramBot(botToken, { polling: true });
+    tgBot = new TelegramBot(botToken, { polling: true, baseApiUrl: apiBase });
 
     tgBot.onText(/\/start(?:\s+(.+))?/, (msg, match) => {
       const chatId = msg.chat.id;
@@ -170,6 +172,11 @@ if (gatewayCount.count === 0) {
 
 // Prepopulate settings default values
 db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('demo_logins_enabled', 'true')").run();
+db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('studio_name', 'CRYTEAM')").run();
+db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('studio_address', 'г. Москва, ул. Примерная, д. 1')").run();
+db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('studio_email', 'info@cryteam.ru')").run();
+db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('studio_phone', '+7 (495) 000-00-00')").run();
+db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('telegram_api_base', 'https://api.telegram.org')").run();
 
 // Seed default users so demo logins actually work
 const adminCheck = db.prepare("SELECT * FROM users WHERE email = ?").get("admin@cryteam.ru");
@@ -342,7 +349,11 @@ async function sendTelegramNotification(message: string) {
       return;
     }
 
-    const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
+    // Default to CRYTEAM
+    const baseUrlRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_api_base'").get() as { value: string } | undefined;
+    const apiBase = baseUrlRow ? baseUrlRow.value.trim() : "https://api.telegram.org";
+
+    const url = `${apiBase}/bot${botToken}/sendMessage`;
     await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -367,7 +378,10 @@ async function sendClientTelegramNotification(userId: number, message: string) {
 
     if (!botToken) return;
 
-    const url = `https://api.telegram.org/bot${botToken}/sendMessage`;
+    const baseUrlRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_api_base'").get() as { value: string } | undefined;
+    const apiBase = baseUrlRow ? baseUrlRow.value.trim() : "https://api.telegram.org";
+
+    const url = `${apiBase}/bot${botToken}/sendMessage`;
     await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -455,16 +469,7 @@ app.post("/api/auth/login", (req, res) => {
     }
 
     const processedEmail = email.toLowerCase().trim();
-
-    // Check if demo logins are disabled and block login for demo accounts
-    if (processedEmail === "admin@cryteam.ru" || processedEmail === "demo@client.ru" || processedEmail === "fastuser@cryteam.ru") {
-      const demoSetting = db.prepare("SELECT value FROM settings WHERE key = 'demo_logins_enabled'").get() as { value: string } | undefined;
-      const demoEnabled = demoSetting ? demoSetting.value === "true" : true;
-      if (!demoEnabled) {
-        res.status(400).json({ error: "Демо-вход временно отключен администратором студии." });
-        return;
-      }
-    }
+    // Demo restrictions removed as per user request
 
     const user = db.prepare("SELECT rowid as id, * FROM users WHERE email = ?").get(processedEmail) as any;
 
@@ -594,7 +599,10 @@ app.post("/api/telegram/test", authenticateUser, requireAdmin, async (req, res) 
       return;
     }
     
-    const url = `https://api.telegram.org/bot${bot_token.trim()}/sendMessage`;
+    const baseUrlRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_api_base'").get() as { value: string } | undefined;
+    const apiBase = baseUrlRow ? baseUrlRow.value.trim() : "https://api.telegram.org";
+    
+    const url = `${apiBase}/bot${bot_token.trim()}/sendMessage`;
     const response = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -713,6 +721,21 @@ app.delete("/api/services/:id", authenticateUser, requireAdmin, (req, res) => {
   }
 });
 
+
+app.get("/api/admin/orders/:userId", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { userId } = req.params;
+    const user = db.prepare("SELECT email FROM users WHERE id = ?").get(userId) as { email: string } | undefined;
+    if (!user) {
+       res.status(404).json({ error: "Пользователь не найден" });
+       return;
+    }
+    const orders = db.prepare("SELECT * FROM orders WHERE client_email = ? ORDER BY id DESC").all(user.email);
+    res.json(orders);
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось загрузить заказы клиента" });
+  }
+});
 
 // 3. Orders Management
 app.get("/api/orders", authenticateUser, (req, res) => {
@@ -912,7 +935,7 @@ app.post("/api/orders/:id/yookassa-payment", authenticateUser, async (req, res) 
       try {
         const basicAuth = Buffer.from(`${shopId}:${secretKey}`).toString("base64");
         const idempotenceKey = crypto.randomUUID();
-
+        // Use external API endpoint (YooKassa uses official URL always)
         const response = await fetch("https://api.yookassa.ru/v3/payments", {
           method: "POST",
           headers: {
@@ -963,14 +986,6 @@ app.post("/api/orders/:id/yookassa-payment", authenticateUser, async (req, res) 
         return;
       }
     } else {
-      const demoSetting = db.prepare("SELECT value FROM settings WHERE key = 'demo_logins_enabled'").get() as { value: string } | undefined;
-      const demoEnabled = demoSetting ? demoSetting.value === "true" : true;
-
-      if (!demoEnabled) {
-        res.status(400).json({ error: "Тестовая оплата временно отключена или шлюз не активен." });
-        return;
-      }
-
       // Default sandbox model
       res.json({
         success: true,

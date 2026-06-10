@@ -16,6 +16,35 @@ export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrder
   const date = new Date().toLocaleDateString("ru-RU");
   const invoiceNumber = `INV-${Math.floor(Math.random() * 90000) + 10000}`;
   
+  const [studioInfo, setStudioInfo] = React.useState({
+    name: "CRYTEAM",
+    address: "г. Москва, ул. Примерная, д. 1",
+    email: "info@cryteam.ru",
+    phone: "+7 (495) 000-00-00"
+  });
+
+  React.useEffect(() => {
+    const fetchSettings = async () => {
+      try {
+        const res = await fetch("/api/settings");
+        const data = await res.json();
+        
+        setStudioInfo({
+          name: data.studio_name || "CRYTEAM",
+          address: data.studio_address || "г. Москва, ул. Примерная, д. 1",
+          email: data.studio_email || "info@cryteam.ru",
+          phone: data.studio_phone || "+7 (495) 000-00-00"
+        });
+      } catch (e) {
+        console.error("Error loading studio settings for invoice:", e);
+      }
+    };
+
+    if (isOpen) {
+      fetchSettings();
+    }
+  }, [isOpen]);
+
   const totalAmount = clientOrders.reduce((sum, order) => sum + (order.price || 0), 0);
 
   const handlePrint = () => {
@@ -36,7 +65,7 @@ export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrder
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header / Actions */}
-            <div className={`p-4 flex justify-between items-center border-b ${
+            <div className={`p-4 flex justify-between items-center border-b print:hidden ${
               isCyber ? "border-[#1C2C5E] bg-[#0A1A3A]" : "bg-neutral-50 border-neutral-200"
             }`}>
               <div className="flex items-center gap-2">
@@ -48,11 +77,11 @@ export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrder
               <div className="flex items-center gap-3">
                 <button
                   onClick={handlePrint}
-                  className={`p-2 rounded-lg transition hover:bg-sky-500 hover:text-white ${
+                  className={`px-4 py-2 rounded-lg transition hover:bg-sky-500 hover:text-white flex items-center gap-2 text-xs font-bold ${
                     isCyber ? "text-slate-400 bg-slate-900" : "text-neutral-500 bg-neutral-100"
                   }`}
                 >
-                  <Printer size={18} />
+                  <Printer size={16} /> Печать / PDF
                 </button>
                 <button
                   onClick={onClose}
@@ -66,17 +95,17 @@ export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrder
             </div>
 
             {/* Document Content */}
-            <div className={`p-8 sm:p-12 overflow-y-auto max-h-[80vh] print:p-0 print:m-0 ${
+            <div className={`p-8 sm:p-12 overflow-y-auto max-h-[80vh] print:max-h-none print:overflow-visible print:p-0 print:m-0 ${
               isCyber ? "bg-[#060D25] text-slate-300" : "bg-white text-neutral-900"
             }`}>
               <div className="flex flex-col sm:flex-row justify-between items-start gap-8 mb-12 border-b pb-8 border-sky-500/10">
                 <div>
                   <h1 className={`text-4xl font-black tracking-tighter mb-2 ${isCyber ? "text-white" : "text-neutral-900"}`}>
-                    CRY<span className="text-sky-500">TEAM</span>
+                    {studioInfo.name.split(' ')[0]}<span className="text-sky-500">{studioInfo.name.split(' ').slice(1).join(' ') || ""}</span>
                   </h1>
-                  <div className="text-[10px] space-y-1 opacity-60 font-mono uppercase tracking-widest">
-                    <p>Professional Digital Solutions</p>
-                    <p>cryteam.ru • help@cryteam.ru</p>
+                  <div className="text-[10px] space-y-1 opacity-60 font-mono uppercase tracking-widest leading-relaxed">
+                    <p>{studioInfo.address}</p>
+                    <p>{studioInfo.email} • {studioInfo.phone}</p>
                   </div>
                 </div>
                 <div className="text-right sm:text-right w-full sm:w-auto">
@@ -159,7 +188,7 @@ export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrder
               </div>
 
               <div className="flex flex-col sm:flex-row justify-between items-center gap-4 pt-8 border-t border-sky-500/10 opacity-40 grayscale hover:grayscale-0 transition-all duration-500">
-                <p className="text-[9px] font-mono uppercase tracking-[0.1em]">© CRYTEAM.SYSTEMS / CRYPAY_v2.4</p>
+                <p className="text-[9px] font-mono uppercase tracking-[0.1em]">© {studioInfo.name.toUpperCase()} / CRYPAY_v2.5</p>
                 <div className="flex gap-4">
                   <ShieldCheck size={24} />
                 </div>
