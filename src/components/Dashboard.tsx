@@ -14,7 +14,6 @@ interface DashboardProps {
   notifications: Notification[];
   onPayOrder: (id: number, cardDetails: { cardNumber: string; cardHolder: string; secureCode: string }) => Promise<void>;
   onPayYookassa?: (id: number) => Promise<string>;
-  onConfirmYookassaSimulation?: (id: number) => Promise<void>;
   onMarkNotificationRead: (id: number) => Promise<void>;
   onClearNotifications: () => Promise<void>;
   onRefreshData: () => void;
@@ -27,7 +26,6 @@ export default function Dashboard({
   notifications,
   onPayOrder,
   onPayYookassa,
-  onConfirmYookassaSimulation,
   onMarkNotificationRead,
   onClearNotifications,
   onRefreshData,
@@ -73,12 +71,6 @@ export default function Dashboard({
   const [cardExpiry, setCardExpiry] = useState<string>("");
   const [cardCvv, setCardCvv] = useState<string>("");
 
-  // YooKassa Simulation States
-  const [yookassaSimulationId, setYookassaSimulationId] = useState<number | null>(null);
-  const [simulationError, setSimulationError] = useState<string>("");
-  const [simulationSuccess, setSimulationSuccess] = useState<boolean>(false);
-  const [simulationProcessing, setSimulationProcessing] = useState<boolean>(false);
-
   const isCyber = theme === "cyber";
 
   const handleConnectTelegram = async () => {
@@ -97,23 +89,6 @@ export default function Dashboard({
       alert("Не удалось подключиться к боту.");
     }
   };
-
-  // Check URL parameters on mount to handle redirection results
-  useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    const orderId = params.get("order_id");
-    const simulation = params.get("yookassa_simulation_pending");
-    const err = params.get("error");
-
-    if (simulation === "true" && orderId) {
-      setYookassaSimulationId(Number(orderId));
-      if (err) {
-        setSimulationError(decodeURIComponent(err));
-      }
-      // Clear URL params to keep address clean without page reload
-      window.history.replaceState({}, document.title, window.location.pathname);
-    }
-  }, []);
 
   const unreadNotificationsCount = notifications.filter(n => n.read === 0).length;
 
@@ -191,10 +166,6 @@ export default function Dashboard({
 
   const handleInitiateRedirectPayment = async (orderId: number, provider: string) => {
     if (provider === "yookassa") {
-      if (!onPayYookassa) {
-        window.location.href = `/cabinet?yookassa_simulation_pending=true&order_id=${orderId}`;
-        return;
-      }
       setIsYookassaLoading(true);
       setErrorMsg("");
       try {
@@ -667,125 +638,6 @@ export default function Dashboard({
         </div>
       )}
 
-      {/* YOOKASSA OFFICIAL HIGH-FIDELITY SANDBOX INTUITIVE TERMINAL OVERLAY */}
-      {yookassaSimulationId && (
-        <div className="fixed inset-0 bg-[#f4f6f8] z-50 flex items-center justify-center overflow-y-auto p-4 md:p-8" id="yookassa-sandbox-terminal-overlay">
-          <div className="max-w-md w-full bg-white rounded-xl shadow-xl border border-neutral-200 overflow-hidden font-sans relative animate-fade-in">
-            {/* Top Yellow Bar of YooKassa Simulator */}
-            <div className="bg-[#ffdb4d] py-2.5 px-4 flex items-center justify-between text-xs font-semibold text-[#3b3a30] border-b border-[#e6c545]">
-              <span className="flex items-center gap-1.5 uppercase font-mono tracking-wider text-[10px]">
-                <Info size={13} className="text-neutral-800" />
-                Тестовая среда эквайринга ЮKassa
-              </span>
-              <span className="font-mono text-[10px] bg-white/40 px-1.5 py-0.5 rounded">Заказ №{yookassaSimulationId}</span>
-            </div>
-
-            {/* Logo and Security lock */}
-            <div className="p-6 border-b border-neutral-100 bg-[#fbfcfd] flex items-center justify-between">
-              <div className="flex items-center gap-1.5 font-sans font-extrabold select-none">
-                <div className="w-6 h-6 rounded-full bg-black text-white flex items-center justify-center text-xs font-serif italic">ю</div>
-                <span className="tracking-tight text-sm font-black text-black">Ю<span className="font-normal text-gray-500">Kassa</span></span>
-              </div>
-              <span className="text-[10px] bg-sky-50 text-sky-750 px-2.5 py-1 rounded-full font-bold flex items-center gap-1 border border-sky-100">
-                <ShieldCheck size={11} className="text-sky-600" />
-                Secure Checkout
-              </span>
-            </div>
-
-            {/* Invoice Summary */}
-            <div className="p-6 space-y-5">
-              <div className="text-center space-y-1">
-                <span className="text-[10px] text-neutral-400 block uppercase font-mono tracking-wider">Сумма к оплате</span>
-                <span className="text-3xl font-black text-neutral-900 font-mono tracking-tight">
-                  {(orders.find(o => o.id === yookassaSimulationId)?.price ?? 0).toLocaleString("ru-RU")}
-                  <span className="text-lg font-normal text-neutral-400 ml-1">₽</span>
-                </span>
-              </div>
-
-              <div className="rounded-lg bg-neutral-50 border border-neutral-150 p-4 space-y-2.5 text-xs">
-                <div className="flex justify-between">
-                  <span className="text-neutral-400">Получатель:</span>
-                  <span className="font-bold text-neutral-700">CRYTEAM Веб-студия</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-neutral-400">Описание платежа:</span>
-                  <span className="font-bold text-neutral-700 truncate max-w-[200px]">
-                    {(orders.find(o => o.id === yookassaSimulationId)?.service_name ?? "Разработка ИТ-системы")}
-                  </span>
-                </div>
-                <div className="flex justify-between border-t border-dashed border-neutral-200 pt-2.5 mt-2">
-                  <span className="text-neutral-400">Провайдер эквайринга:</span>
-                  <span className="font-mono text-neutral-500 font-semibold text-[11px]">ООО «НКО "ЮМани"»</span>
-                </div>
-              </div>
-
-              {simulationError && (
-                <div className="p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-neutral-600 space-y-1">
-                  <p className="font-bold text-blue-700">Тикет платежной сессии:</p>
-                  <p className="text-[11px] leading-relaxed italic">
-                    Платеж переведен в защищенный режим обработки CRYPAY (Sandbox). Проверьте корректность данных и подтвердите списание.
-                  </p>
-                </div>
-              )}
-
-              {simulationSuccess ? (
-                <div className="p-6 text-center space-y-4 animate-fade-in" id="yookassa-simulation-success">
-                  <div className="w-16 h-16 rounded-full bg-emerald-100 text-emerald-600 flex items-center justify-center mx-auto shadow-inner">
-                    <CheckCircle2 size={32} />
-                  </div>
-                  <div className="space-y-1">
-                    <h4 className="text-lg font-bold text-neutral-805">Оплата успешно подтверждена!</h4>
-                    <p className="text-xs text-neutral-400 leading-relaxed">
-                      Транзакция авторизована. Ваш проект передан в производство CRYTEAM. Чек ФНС отправлен на вашу почту.
-                    </p>
-                  </div>
-                  <div className="animate-pulse text-[10px] font-mono text-emerald-600 font-semibold">
-                    Возврат в личный кабинет через 3 секунды...
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3 pt-2">
-                  <button
-                    type="button"
-                    disabled={simulationProcessing}
-                    onClick={() => handleConfirmYookassaSimulation()}
-                    className="w-full py-4 bg-[#ffdb4d] hover:bg-[#ffe366] text-[#3b3a30] font-bold rounded-xl text-xs sm:text-sm transition duration-150 cursor-pointer flex items-center justify-center gap-2 border border-[#d9ba36] shadow-xs uppercase tracking-wide font-sans"
-                  >
-                    {simulationProcessing ? (
-                      <>
-                        <RefreshCw size={14} className="animate-spin" />
-                        Авторизация транзакции...
-                      </>
-                    ) : (
-                      <>
-                        <CheckCircle2 size={15} />
-                        Подтвердить платеж (Демо-Режим)
-                      </>
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setYookassaSimulationId(null);
-                      setSimulationSuccess(false);
-                      setSimulationProcessing(false);
-                    }}
-                    className="w-full py-2.5 bg-neutral-100 hover:bg-neutral-200 text-neutral-500 rounded-lg text-xs font-semibold transition cursor-pointer text-center"
-                  >
-                    Отменить и вернуться в кабинет
-                  </button>
-                </div>
-              )}
-            </div>
-
-            {/* Footer lock logos */}
-            <div className="bg-neutral-50 p-4 border-t border-neutral-150 text-center text-[10px] text-neutral-405 font-mono tracking-tight">
-              Лицензия ЦБ РФ № 3510-К // ЮKassa © ООО «НКО "ЮМани"»
-            </div>
-          </div>
-        </div>
-      )}
       {/* INVOICE MODAL */}
       <AnimatePresence>
         {viewingInvoiceOrderId && (

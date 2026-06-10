@@ -171,7 +171,6 @@ if (gatewayCount.count === 0) {
 }
 
 // Prepopulate settings default values
-db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('demo_logins_enabled', 'true')").run();
 db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('studio_name', 'CRYTEAM')").run();
 db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('studio_address', 'г. Москва, ул. Примерная, д. 1')").run();
 db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('studio_email', 'info@cryteam.ru')").run();
@@ -899,7 +898,7 @@ app.post("/api/orders/:id/pay", authenticateUser, (req, res) => {
   }
 });
 
-// YooKassa Payment initiation route (calls official YooKassa API or redirects to secure sandbox simulator)
+// YooKassa Payment initiation route (calls official YooKassa API)
 app.post("/api/orders/:id/yookassa-payment", authenticateUser, async (req, res) => {
   try {
     const user = (req as any).user;
@@ -963,99 +962,26 @@ app.post("/api/orders/:id/yookassa-payment", authenticateUser, async (req, res) 
 
         const data: any = await response.json();
         if (response.ok && data.confirmation && data.confirmation.confirmation_url) {
-          res.json({ success: true, redirect_url: data.confirmation.confirmation_url, real_api: true });
+          res.json({ success: true, redirect_url: data.confirmation.confirmation_url });
           return;
         } else {
           console.error("YooKassa API Response Error details:", data);
           const errMsg = data.description || data.message || "Ошибка API YooKassa (Неверные ключи доступа)";
-          res.json({
-            success: true,
-            redirect_url: `/cabinet?yookassa_simulation_pending=true&order_id=${id}&error=${encodeURIComponent(errMsg)}`,
-            real_api: false,
-            error_details: errMsg
-          });
+          res.status(400).json({ error: errMsg });
           return;
         }
       } catch (err: any) {
         console.error("YooKassa API connection error:", err);
-        res.json({
-          success: true,
-          redirect_url: `/cabinet?yookassa_simulation_pending=true&order_id=${id}&error=${encodeURIComponent(err.message)}`,
-          real_api: false
-        });
+        res.status(500).json({ error: `Сбой соединения с сервером ЮKassa: ${err.message}` });
         return;
       }
     } else {
-      // Default sandbox model
-      res.json({
-        success: true,
-        redirect_url: `/cabinet?yookassa_simulation_pending=true&order_id=${id}`,
-        real_api: false
-      });
+      res.status(400).json({ error: "Эквайринг ЮKassa не настроен или ключи API не активированы в админ-панели." });
       return;
     }
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Ошибка инициализации платежа ЮKassa" });
-  }
-});
-
-// Secure Simulation confirm for testing and playground
-app.post("/api/orders/:id/yookassa-confirm-simulation", authenticateUser, (req, res) => {
-  try {
-    const user = (req as any).user;
-    const { id } = req.params;
-
-    const orderQuery = user.role === "admin" 
-      ? db.prepare("SELECT * FROM orders WHERE id = ?") 
-      : db.prepare("SELECT * FROM orders WHERE id = ? AND client_email = ?");
-    
-    const order = user.role === "admin" ? orderQuery.get(Number(id)) : orderQuery.get(Number(id), user.email);
-    if (!order) {
-      res.status(404).json({ error: "Заказ не найден" });
-      return;
-    }
-
-    if ((order as any).billing_status === "paid") {
-      res.json({ success: true, message: "Уже оплачено" });
-      return;
-    }
-
-    const payReport = `Заказ успешно оплачен через интернет-эквайринг ЮKassa. Инициировано развертывание контейнеров и проектирование интерфейсов.`;
-
-    db.prepare(`
-      UPDATE orders 
-      SET billing_status = 'paid', status = 'in_progress', progress = 10, automated_report = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE id = ?
-    `).run(payReport, Number(id));
-
-    // Client notification
-    db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
-      .run(
-        (order as any).client_email,
-        "Регистрация оплаты ЮKassa",
-        `Оплата за услугу "${(order as any).service_name}" на сумму ${(order as any).price.toLocaleString("ru-RU")} руб. зачислена. Провайдер платежа: ЮKassa. Проект передан инженерам-разработчикам!`
-      );
-
-    // Notify administrators of successful payment
-    const admins = db.prepare("SELECT email FROM users WHERE role = 'admin'").all() as { email: string }[];
-    for (const admin of admins) {
-      db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
-        .run(
-          admin.email,
-          "Поступила оплата через ЮKassa",
-          `Пользователь ${(order as any).client_name} успешно оплатил проект "${(order as any).service_name}" на сумму ${(order as any).price.toLocaleString("ru-RU")} руб. Провайдер: ЮKassa.`
-        );
-    }
-
-    // Send Telegram Notification
-    const payMsg = `<b>💸 Получена оплата заказа #${id} (ЮKassa)!</b>\n\n<b>Заказчик:</b> ${(order as any).client_name} (${(order as any).client_email})\n<b>Проект:</b> ${(order as any).service_name}\n<b>Сумма платежа:</b> ${(order as any).price.toLocaleString("ru-RU")} ₽\n<b>Шлюз:</b> ЮKassa (Интернет-эквайринг)\n<b>Статус:</b> Запущен в производство [10%]`;
-    sendTelegramNotification(payMsg);
-
-    res.json({ success: true, message: "Успешное завершение платежа!" });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: "Не удалось провести оплату" });
   }
 });
 

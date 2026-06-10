@@ -17,19 +17,6 @@ export default function Auth({ onLogin, onRegister, theme = "light" }: AuthProps
   
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
-  const [demoLoginsEnabled, setDemoLoginsEnabled] = useState<boolean>(true);
-
-  useEffect(() => {
-    // Check if demo logins are enabled on backend
-    fetch("/api/settings")
-      .then(res => res.json())
-      .then(data => {
-        if (data && data.demo_logins_enabled !== undefined) {
-          setDemoLoginsEnabled(data.demo_logins_enabled);
-        }
-      })
-      .catch(err => console.error("Error loading config settings", err));
-  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -52,23 +39,6 @@ export default function Auth({ onLogin, onRegister, theme = "light" }: AuthProps
     } finally {
       setLoading(false);
     }
-  };
-
-  const autofillDemoUser = (type: "admin" | "client") => {
-    if (!demoLoginsEnabled) {
-      setErrorMsg("Демо-вход в систему ограничен администратором.");
-      return;
-    }
-    if (type === "admin") {
-      setEmail("admin@cryteam.ru");
-      setName("Администратор");
-      setPassword("admin123");
-    } else {
-      setEmail("fastuser@cryteam.ru");
-      setName("Дмитрий Клиент");
-      setPassword("client123");
-    }
-    setIsLogin(true);
   };
 
   const isCyber = theme === "cyber";
@@ -221,58 +191,6 @@ export default function Auth({ onLogin, onRegister, theme = "light" }: AuthProps
         >
           {isLogin ? "Еще нет аккаунта? Зарегистрироваться" : "Уже есть аккаунт? Войти со своим логином"}
         </button>
-      </div>
-
-      {/* Helper fast-testing tools box */}
-      <div className={`mt-6 border-t pt-4 ${isCyber ? "border-[#1A2E66]/60" : "border-neutral-200"}`} id="demo-credentials-box">
-        <span className="block text-[10px] uppercase font-mono tracking-wider text-center mb-2.5 flex items-center justify-center gap-1">
-          <Sparkles size={11} className={isCyber ? "text-sky-400 animate-pulse" : "text-[#1A1A1A]"} />
-          <span className={isCyber ? "text-slate-400" : "text-neutral-400"}>Быстрый демо-вход для тестирования</span>
-        </span>
-
-        {demoLoginsEnabled ? (
-          <div className="grid grid-cols-2 gap-2">
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => autofillDemoUser("admin")}
-              id="btn-demo-admin"
-              className={`px-2.5 py-2 rounded-xl transition text-[11px] font-mono cursor-pointer text-center font-bold border ${
-                isCyber 
-                  ? "bg-[#060D26] hover:bg-[#11204C] text-sky-400 border-[#1E2E6E]" 
-                  : "bg-white hover:bg-neutral-50 text-neutral-700 border-neutral-200"
-              }`}
-            >
-              Администратор
-            </motion.button>
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => autofillDemoUser("client")}
-              id="btn-demo-client"
-              className={`px-2.5 py-2 rounded-xl transition text-[11px] font-mono cursor-pointer text-center font-bold border ${
-                isCyber 
-                  ? "bg-[#060D26] hover:bg-[#11204C] text-sky-400 border-[#1E2E6E]" 
-                  : "bg-white hover:bg-neutral-50 text-neutral-700 border-neutral-200"
-              }`}
-            >
-              Клиент
-            </motion.button>
-          </div>
-        ) : (
-          <div className={`p-3.5 rounded-xl border flex items-center gap-2.5 justify-center ${
-            isCyber ? "bg-[#1C1221] border-[#3B1F34] text-red-300" : "bg-red-50/70 border-red-205 text-red-700"
-          }`}>
-            <Lock size={13} className="text-red-500 shrink-0" />
-            <span className="text-[10px] font-mono leading-relaxed uppercase tracking-wider font-bold">
-              Демо-вход заблокирован админом
-            </span>
-          </div>
-        )}
-
-        <p className={`text-[10px] mt-3 text-center leading-relaxed ${isCyber ? "text-neutral-500" : "text-neutral-400"}`}>
-          Входя под демонстрационными профилями, вы сможете протестировать весь цикл: генерации автоматической отчетности, проведение платежей, добавление товаров.
-        </p>
       </div>
 
     </motion.div>

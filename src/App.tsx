@@ -278,24 +278,6 @@ export default function App() {
     return data.redirect_url || "";
   };
 
-  const handleYookassaConfirmSimulation = async (id: number) => {
-    if (!token) return;
-
-    const res = await fetch(`/api/orders/${id}/yookassa-confirm-simulation`, {
-      method: "POST",
-      headers: {
-        "x-auth-token": token
-      }
-    });
-
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || "Ошибка подтверждения платежа ЮKassa");
-    }
-
-    await loadPrivateUserData(token);
-  };
-
   // Mark notification read
   const handleMarkNotificationRead = async (id: number) => {
     if (!token) return;
@@ -752,7 +734,6 @@ export default function App() {
                       notifications={notifications}
                       onPayOrder={handlePayOrder}
                       onPayYookassa={handleYookassaPayOrder}
-                      onConfirmYookassaSimulation={handleYookassaConfirmSimulation}
                       onMarkNotificationRead={handleMarkNotificationRead}
                       onClearNotifications={handleClearNotifications}
                       onRefreshData={() => {

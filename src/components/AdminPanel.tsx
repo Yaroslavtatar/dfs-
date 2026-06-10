@@ -36,7 +36,6 @@ export default function AdminPanel({
 
   // Core settings state
   const [settings, setSettings] = useState<Record<string, any>>({
-    demo_logins_enabled: true,
     telegram_enabled: false,
     telegram_bot_token: "",
     telegram_chat_id: "",
