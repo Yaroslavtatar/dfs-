@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { HashRouter, Routes, Route, Link, useNavigate, useLocation, Navigate } from "react-router-dom";
 import Catalog from "./components/Catalog";
 import Portfolio from "./components/Portfolio";
 import Dashboard from "./components/Dashboard";
@@ -14,8 +15,33 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
-export default function App() {
-  const [activePage, setActivePage] = useState<"home" | "portfolio" | "cabinet">("home");
+function HelpPage({ theme }: { theme: "light" | "cyber" }) {
+  return (
+    <div className="py-24 px-4 text-center max-w-2xl mx-auto">
+      <h2 className={`text-3xl font-normal tracking-tight mb-8 ${theme === "cyber" ? "text-white" : "text-[#1C2C40]"}`}>Контакты</h2>
+      <div className={`p-8 rounded-xl border space-y-6 text-left ${theme === "cyber" ? "border-slate-800 bg-[#091128]/50" : "border-neutral-200 bg-white"}`}>
+        <p className={`font-sans ${theme === "cyber" ? "text-slate-300" : "text-neutral-600"}`}>
+          Если у вас возникли вопросы или вам требуется поддержка проекта, вы можете связаться с нами:
+        </p>
+        <div className="space-y-4">
+          <div className="flex items-center gap-3">
+            <span className={`font-bold ${theme === "cyber" ? "text-sky-400" : "text-neutral-900"}`}>Email:</span>
+            <a href="mailto:info@cryteam.ru" className="hover:underline">info@cryteam.ru</a>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className={`font-bold ${theme === "cyber" ? "text-sky-400" : "text-neutral-900"}`}>Telegram:</span>
+            <a href="https://t.me/cryteam_support" target="_blank" rel="noopener noreferrer" className="hover:underline">@cryteam_support</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AppContent() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const activePage = location.pathname === "/" ? "home" : location.pathname.substring(1);
   const [user, setUser] = useState<User | null>(null);
   const [token, setToken] = useState<string | null>(localStorage.getItem("cryteam_token"));
 
@@ -122,6 +148,13 @@ export default function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (location.search.includes("yookassa_status=check") && token) {
+      loadPrivateUserData(token);
+      navigate("/cabinet", { replace: true });
+    }
+  }, [location.search, token]);
+
   const login = async (email: string, password: string): Promise<User> => {
     const res = await fetch("/api/auth/login", {
       method: "POST",
@@ -176,7 +209,7 @@ export default function App() {
     setUser(null);
     setOrders([]);
     setNotifications([]);
-    setActivePage("home");
+    navigate("/");
   };
 
   // Create client project order
@@ -197,7 +230,7 @@ export default function App() {
       if (res.ok) {
         await loadPrivateUserData(token);
         // Switch to client cabinet so they can immediately see the order and pay it!
-        setActivePage("cabinet");
+        navigate("/cabinet");
       } else {
         const data = await res.json();
         alert(data.error || "Не удалось оформить заказ");
@@ -228,7 +261,7 @@ export default function App() {
       if (res.ok) {
         await loadPrivateUserData(token);
         // Switch to client cabinet so they can immediately see the order and pay it!
-        setActivePage("cabinet");
+        navigate("/cabinet");
       } else {
         const data = await res.json();
         alert(data.error || "Не удалось оформить индивидуальный заказ");
@@ -450,7 +483,7 @@ export default function App() {
           {/* Left Block: Logo + Navigation Links */}
           <div className="flex items-center space-x-8">
             {/* Logo Name */}
-            <div className="flex items-center space-x-3 cursor-pointer select-none" onClick={() => setActivePage("home")} id="logo-block">
+            <div className="flex items-center space-x-3 cursor-pointer select-none" onClick={() => navigate("/")} id="logo-block">
               <span className={`font-sans font-normal text-xl tracking-tight leading-none uppercase ${
                 theme === "cyber" ? "text-white" : "text-[#1C2C40]"
               }`}>
@@ -461,7 +494,7 @@ export default function App() {
             {/* Navigation controls */}
             <nav className="hidden lg:flex items-center space-x-5" id="desktop-nav">
               <button
-                onClick={() => setActivePage("home")}
+                onClick={() => navigate("/")}
                 className={`text-[13px] font-medium transition cursor-pointer ${
                   activePage === "home" 
                     ? "text-white font-semibold"
@@ -471,7 +504,7 @@ export default function App() {
                 <span>Услуги</span>
               </button>
               <button
-                onClick={() => setActivePage("portfolio")}
+                onClick={() => navigate("/portfolio")}
                 className={`text-[13px] font-medium transition cursor-pointer ${
                   activePage === "portfolio" 
                     ? "text-white font-semibold"
@@ -481,7 +514,7 @@ export default function App() {
                 Портфолио
               </button>
               <button
-                onClick={() => setActivePage("cabinet")}
+                onClick={() => navigate("/cabinet")}
                 className={`text-[13px] font-medium transition cursor-pointer ${
                   activePage === "cabinet" 
                     ? "text-white font-semibold"
@@ -490,12 +523,12 @@ export default function App() {
               >
                 <span>Личный Кабинет</span>
               </button>
-              <a
-                href="#main-footer"
-                className="text-[13px] font-medium text-[#8a95a5] hover:text-white transition"
+              <Link
+                to="/help"
+                className={`text-[13px] font-medium transition ${activePage === "help" ? "text-white font-semibold" : "text-[#8a95a5] hover:text-white"}`}
               >
                 Помощь
-              </a>
+              </Link>
             </nav>
           </div>
 
@@ -542,7 +575,7 @@ export default function App() {
               </div>
             ) : (
               <button
-                onClick={() => setActivePage("cabinet")}
+                onClick={() => navigate("/cabinet")}
                 className={`px-3 py-1.5 font-semibold rounded text-xs transition duration-200 cursor-pointer flex items-center gap-1.5 shadow-sm ${
                   theme === "cyber"
                     ? "bg-blue-600 hover:bg-blue-500 text-white"
@@ -558,12 +591,12 @@ export default function App() {
         </div>
 
         {/* Mobile quick-bar navigation */}
-        <div className={`flex md:hidden border-t transition-all ${
+        <div className={`flex md:hidden border-t transition-all overflow-x-auto ${
           theme === "cyber" ? "border-[#152758] bg-[#040817]" : "border-neutral-200 bg-white"
         }`} id="mobile-nav">
           <button
-            onClick={() => setActivePage("home")}
-            className={`flex-1 py-3 text-center text-xs font-semibold transition cursor-pointer ${
+            onClick={() => navigate("/")}
+            className={`flex-none px-4 py-3 text-center text-xs font-semibold transition cursor-pointer ${
               activePage === "home" 
                 ? theme === "cyber" ? "text-sky-400 font-bold" : "text-[#E30613] font-bold"
                 : "text-neutral-400"
@@ -572,8 +605,8 @@ export default function App() {
             Услуги
           </button>
           <button
-            onClick={() => setActivePage("portfolio")}
-            className={`flex-1 py-3 text-center text-xs font-semibold transition cursor-pointer ${
+            onClick={() => navigate("/portfolio")}
+            className={`flex-none px-4 py-3 text-center text-xs font-semibold transition cursor-pointer ${
               activePage === "portfolio" 
                 ? theme === "cyber" ? "text-sky-400 font-bold" : "text-[#E30613] font-bold"
                 : "text-neutral-400"
@@ -582,8 +615,8 @@ export default function App() {
             Портфолио
           </button>
           <button
-            onClick={() => setActivePage("cabinet")}
-            className={`flex-1 py-3 text-center text-xs font-semibold transition cursor-pointer ${
+            onClick={() => navigate("/cabinet")}
+            className={`flex-none px-4 py-3 text-center text-xs font-semibold transition cursor-pointer ${
               activePage === "cabinet" 
                 ? theme === "cyber" ? "text-sky-400 font-bold" : "text-[#E30613] font-bold"
                 : "text-neutral-400"
@@ -591,168 +624,195 @@ export default function App() {
           >
             Кабинет
           </button>
+          <button
+            onClick={() => navigate("/help")}
+            className={`flex-none px-4 py-3 text-center text-xs font-semibold transition cursor-pointer ${
+              activePage === "help" 
+                ? theme === "cyber" ? "text-sky-400 font-bold" : "text-[#E30613] font-bold"
+                : "text-neutral-400"
+            }`}
+          >
+            Помощь
+          </button>
         </div>
       </header>
 
       {/* RENDER MAIN CONTROLLER VIEWS */}
       <main className="flex-grow">
         <AnimatePresence mode="wait">
-          <motion.div
-            key={activePage}
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -15 }}
-            transition={{ duration: 0.3, ease: "easeInOut" }}
-          >
-            {/* HERO TITLE DESIGNED SECURE FOR WEB DEVELOPMENT STUDIO */}
-            {activePage === "home" && (
-              <div className={`relative overflow-hidden py-16 sm:py-24 border-b transition-colors duration-500 ${
-                theme === "cyber" 
-                  ? "bg-gradient-to-b from-[#08153A]/30 via-transparent to-transparent border-[#152758]/50" 
-                  : "bg-white border-b border-neutral-200"
-              }`} id="hero-banner">
-                <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
+          <motion.div key={location.pathname}>
+            <Routes location={location}>
+            <Route path="/" element={
+              <motion.div
+                initial={{ opacity: 0, y: 15 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -15 }}
+                transition={{ duration: 0.3, ease: "easeInOut" }}
+                className="space-y-16 pb-20"
+              >
+                  <div className={`relative overflow-hidden py-16 sm:py-24 border-b transition-colors duration-500 ${
+                    theme === "cyber" 
+                      ? "bg-gradient-to-b from-[#08153A]/30 via-transparent to-transparent border-[#152758]/50" 
+                      : "bg-white border-b border-neutral-200"
+                  }`} id="hero-banner">
+                    <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
 
-                  <h1 className={`font-sans font-normal text-4xl sm:text-6xl tracking-tight leading-[115%] transition-colors ${
-                    theme === "cyber" ? "text-white" : "text-[#1C2C40]"
-                  }`}>
-                    Мы
-                    <span className={`font-sans not-italic font-normal block mt-2 ${
-                      theme === "cyber" 
-                        ? "text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-sky-200 to-blue-400" 
-                        : "text-[#E30613]"
-                    }`}>
-                      CRYTEAM
-                    </span>
-                  </h1>
+                      <h1 className={`font-sans font-normal text-4xl sm:text-6xl tracking-tight leading-[115%] transition-colors ${
+                        theme === "cyber" ? "text-white" : "text-[#1C2C40]"
+                      }`}>
+                        Мы
+                        <span className={`font-sans not-italic font-normal block mt-2 ${
+                          theme === "cyber" 
+                            ? "text-transparent bg-clip-text bg-gradient-to-r from-sky-400 via-sky-200 to-blue-400" 
+                            : "text-[#E30613]"
+                        }`}>
+                          CRYTEAM
+                        </span>
+                      </h1>
 
-                  <p className={`mt-8 text-sm sm:text-base max-w-2xl mx-auto font-sans leading-relaxed transition-colors ${
-                    theme === "cyber" ? "text-slate-300" : "text-neutral-600"
-                  }`}>
-                    Мы — независимая студия CRYTEAM. Разрабатываем эстетичные, быстрые и технологичные цифровые решения: от различных современных сайтов до многофункциональных ботов для абсолютно любых бизнес-задач (в особенности для Telegram).
-                  </p>
+                      <p className={`mt-8 text-sm sm:text-base max-w-2xl mx-auto font-sans leading-relaxed transition-colors ${
+                        theme === "cyber" ? "text-slate-300" : "text-neutral-600"
+                      }`}>
+                        Мы — независимая студия CRYTEAM. Разрабатываем эстетичные, быстрые и технологичные цифровые решения: от различных современных сайтов до многофункциональных ботов для абсолютно любых бизнес-задач (в особенности для Telegram).
+                      </p>
 
-                  <div className="mt-10 flex flex-wrap justify-center gap-3">
-                    <motion.a
-                      whileHover={{ scale: 1.03 }}
-                      whileTap={{ scale: 0.97 }}
-                      href="#catalog-section"
-                      className={`px-8 py-3.5 font-bold rounded-lg text-sm transition flex items-center gap-2 select-none ${
-                        theme === "cyber"
-                          ? "bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-500 hover:to-blue-600 text-white shadow-[0_0_20px_rgba(56,189,248,0.3)]"
-                          : "bg-[#E30613] hover:bg-[#C2040E] text-white"
-                      }`}
-                    >
-                      Выбрать готовую услугу
-                    </motion.a>
-                    
-                    <motion.button
-                      whileHover={{ scale: 1.03 }}
-                      whileTap={{ scale: 0.97 }}
-                      onClick={() => setActivePage("portfolio")}
-                      className={`px-8 py-3.5 border font-bold rounded-lg text-sm transition cursor-pointer select-none ${
-                        theme === "cyber"
-                          ? "bg-[#060C21]/60 hover:bg-[#121F47]/60 border-[#1B2F6E] text-sky-400"
-                          : "bg-white hover:bg-neutral-50 border-neutral-200 text-[#1A1A1A]"
-                      }`}
-                    >
-                      Посмотреть портфолио
-                    </motion.button>
+                      <div className="mt-10 flex flex-wrap justify-center gap-3">
+                        <motion.a
+                          whileHover={{ scale: 1.03 }}
+                          whileTap={{ scale: 0.97 }}
+                          href="#catalog-section"
+                          className={`px-8 py-3.5 font-bold rounded-lg text-sm transition flex items-center gap-2 select-none ${
+                            theme === "cyber"
+                              ? "bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-500 hover:to-blue-600 text-white shadow-[0_0_20px_rgba(56,189,248,0.3)]"
+                              : "bg-[#E30613] hover:bg-[#C2040E] text-white"
+                          }`}
+                        >
+                          Выбрать готовую услугу
+                        </motion.a>
+                        
+                        <motion.button
+                          whileHover={{ scale: 1.03 }}
+                          whileTap={{ scale: 0.97 }}
+                          onClick={() => navigate("/portfolio")}
+                          className={`px-8 py-3.5 border font-bold rounded-lg text-sm transition cursor-pointer select-none ${
+                            theme === "cyber"
+                              ? "bg-[#060C21]/60 hover:bg-[#121F47]/60 border-[#1B2F6E] text-sky-400"
+                              : "bg-white hover:bg-neutral-50 border-neutral-200 text-[#1A1A1A]"
+                          }`}
+                        >
+                          Посмотреть портфолио
+                        </motion.button>
+                      </div>
+
+                      <div className={`mt-16 text-center text-xs border-t py-4 max-w-lg mx-auto ${
+                        theme === "cyber" ? "border-[#152758]/55 text-slate-400" : "border-neutral-200 text-neutral-500"
+                      }`}>
+                        Веб-студия CRYTEAM проектирует индивидуальные продукты под требования современной розницы, логистики и интеллектуального менеджмента.
+                      </div>
+                    </div>
                   </div>
 
-                  {/* Genuine Editorial Trust Info */}
-                  <div className={`mt-16 text-center text-xs border-t py-4 max-w-lg mx-auto ${
-                    theme === "cyber" ? "border-[#152758]/55 text-slate-400" : "border-neutral-200 text-neutral-500"
-                  }`}>
-                    Веб-студия CRYTEAM проектирует индивидуальные продукты под требования современной розницы, логистики и интеллектуального менеджмента.
+                  <Catalog
+                    services={services}
+                    user={user}
+                    onOrder={handleOrderService}
+                    onNavigateToAuth={() => {
+                      navigate("/cabinet");
+                    }}
+                    loadingOrderId={orderingServiceId}
+                    theme={theme}
+                  />
+
+                  <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+                    <TechStack theme={theme} />
                   </div>
-                </div>
-              </div>
-            )}
+              </motion.div>
+              } />
 
-            {/* VIEW 1: HOME PAGE (SERVICES CATALOG) */}
-            {activePage === "home" && (
-              <div className="space-y-16 pb-20">
-                <Catalog
-                  services={services}
-                  user={user}
-                  onOrder={handleOrderService}
-                  onNavigateToAuth={() => {
-                    setActivePage("cabinet");
-                  }}
-                  loadingOrderId={orderingServiceId}
-                  theme={theme}
-                />
+              <Route path="/portfolio" element={
+                <motion.div
+                  initial={{ opacity: 0, y: 15 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -15 }}
+                  transition={{ duration: 0.3, ease: "easeInOut" }}
+                >
+                  <Portfolio
+                    projects={portfolioProjects}
+                    user={user}
+                    onAddProject={handleAddPortfolioProject}
+                    onDeleteProject={handleDeletePortfolioProject}
+                    theme={theme}
+                  />
+                </motion.div>
+              } />
 
-                {/* DYNAMIC TECH STACK SHOWCASE */}
-                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-                  <TechStack theme={theme} />
-                </div>
-
-
-              </div>
-            )}
-
-            {/* VIEW 2: PORTFOLIO SCREEN */}
-            {activePage === "portfolio" && (
-              <Portfolio
-                projects={portfolioProjects}
-                user={user}
-                onAddProject={handleAddPortfolioProject}
-                onDeleteProject={handleDeletePortfolioProject}
-                theme={theme}
-              />
-            )}
-
-            {/* VIEW 3: CABINET (DASHBOARD FOR CLIENT OR ADMIN PANEL FOR EMPLOYEES) */}
-            {activePage === "cabinet" && (
-              <div className="py-8">
-                {loadingUser ? (
-                  <div className="text-center py-20">
-                    <span className={`block border-4 rounded-full w-12 h-12 animate-spin mx-auto mb-4 ${
-                      theme === "cyber" ? "border-[#12204B] border-t-sky-400" : "border-neutral-200 border-t-neutral-800"
-                    }`}></span>
-                    <p className={`font-mono text-xs ${theme === "cyber" ? "text-slate-400" : "text-neutral-550"}`}>Проверка защищенного сеанса...</p>
-                  </div>
-                ) : user ? (
-                  user.role === "admin" ? (
-                    <AdminPanel
-                      user={user}
-                      orders={orders}
-                      services={services}
-                      portfolioProjects={portfolioProjects}
-                      onUpdateOrderStatus={handleUpdateOrderStatus}
-                      onAddService={handleAddService}
-                      onEditService={handleEditService}
-                      onDeleteService={handleDeleteService}
-                      theme={theme}
-                    />
+              <Route path="/cabinet" element={
+                <motion.div
+                  initial={{ opacity: 0, y: 15 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -15 }}
+                  transition={{ duration: 0.3, ease: "easeInOut" }}
+                  className="py-8"
+                >
+                  {loadingUser ? (
+                    <div className="text-center py-20">
+                      <span className={`block border-4 rounded-full w-12 h-12 animate-spin mx-auto mb-4 ${
+                        theme === "cyber" ? "border-[#12204B] border-t-sky-400" : "border-neutral-200 border-t-neutral-800"
+                      }`}></span>
+                      <p className={`font-mono text-xs ${theme === "cyber" ? "text-slate-400" : "text-neutral-550"}`}>Проверка защищенного сеанса...</p>
+                    </div>
+                  ) : user ? (
+                    user.role === "admin" ? (
+                      <AdminPanel
+                        user={user}
+                        orders={orders}
+                        services={services}
+                        portfolioProjects={portfolioProjects}
+                        onUpdateOrderStatus={handleUpdateOrderStatus}
+                        onAddService={handleAddService}
+                        onEditService={handleEditService}
+                        onDeleteService={handleDeleteService}
+                        theme={theme}
+                      />
+                    ) : (
+                      <Dashboard
+                        user={user}
+                        orders={orders}
+                        notifications={notifications}
+                        onPayOrder={handlePayOrder}
+                        onPayYookassa={handleYookassaPayOrder}
+                        onMarkNotificationRead={handleMarkNotificationRead}
+                        onClearNotifications={handleClearNotifications}
+                        onRefreshData={() => {
+                          if (token) loadPrivateUserData(token);
+                        }}
+                        theme={theme}
+                      />
+                    )
                   ) : (
-                    <Dashboard
-                      user={user}
-                      orders={orders}
-                      notifications={notifications}
-                      onPayOrder={handlePayOrder}
-                      onPayYookassa={handleYookassaPayOrder}
-                      onMarkNotificationRead={handleMarkNotificationRead}
-                      onClearNotifications={handleClearNotifications}
-                      onRefreshData={() => {
-                        if (token) loadPrivateUserData(token);
-                      }}
-                      theme={theme}
-                    />
-                  )
-                ) : (
-                  <div className="max-w-xl mx-auto px-4 mt-8">
-                    <Auth 
-                      onLogin={login} 
-                      onRegister={register} 
-                      theme={theme}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
+                    <div className="max-w-xl mx-auto px-4 mt-8">
+                      <Auth 
+                        onLogin={login} 
+                        onRegister={register} 
+                        theme={theme}
+                      />
+                    </div>
+                  )}
+                </motion.div>
+              } />
+
+              <Route path="/help" element={
+                <motion.div
+                  initial={{ opacity: 0, y: 15 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -15 }}
+                  transition={{ duration: 0.3, ease: "easeInOut" }}
+                >
+                  <HelpPage theme={theme} />
+                </motion.div>
+              } />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
           </motion.div>
         </AnimatePresence>
       </main>
@@ -760,5 +820,13 @@ export default function App() {
       {/* FOOTER */}
       <Footer theme={theme} />
     </div>
+  );
+}
+
+export default function App() {
+  return (
+    <HashRouter>
+      <AppContent />
+    </HashRouter>
   );
 }

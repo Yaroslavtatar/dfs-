@@ -186,27 +186,6 @@ export default function Dashboard({
     }
   };
 
-  const handleConfirmYookassaSimulation = async () => {
-    if (!yookassaSimulationId) return;
-    setSimulationProcessing(true);
-    try {
-      if (onConfirmYookassaSimulation) {
-        await onConfirmYookassaSimulation(yookassaSimulationId);
-      }
-      setSimulationSuccess(true);
-      // Wait 3 seconds and close simulation overlay
-      setTimeout(() => {
-        setYookassaSimulationId(null);
-        setSimulationSuccess(false);
-        setSimulationProcessing(false);
-        onRefreshData();
-      }, 3000);
-    } catch (err: any) {
-      alert(err.message || "Ошибка во время симуляции платежа");
-      setSimulationProcessing(false);
-    }
-  };
-
   const getOrderStatusBadge = (status: Order["status"]) => {
     switch (status) {
       case "pending":

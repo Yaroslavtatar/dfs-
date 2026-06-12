@@ -53,12 +53,16 @@ function setupTelegramBot() {
 // Call once on init
 setTimeout(setupTelegramBot, 2000);
 import { createServer as createViteServer } from "vite";
+import { infoRouter } from "./src/routes/info";
 
 // Initialize express app
 const app = express();
 const PORT = 3000;
 
 app.use(express.json());
+
+// API Routes
+app.use("/api", infoRouter);
 
 // Initialize SQLite database
 const db = new Database("cryteam.db");
@@ -919,16 +923,14 @@ app.post("/api/orders/:id/yookassa-payment", authenticateUser, async (req, res) 
       return;
     }
 
-    const shopIdRow = db.prepare("SELECT value FROM settings WHERE key = 'yookassa_shop_id'").get() as { value: string } | undefined;
-    const secretKeyRow = db.prepare("SELECT value FROM settings WHERE key = 'yookassa_secret_key'").get() as { value: string } | undefined;
-    const enabledRow = db.prepare("SELECT value FROM settings WHERE key = 'yookassa_enabled'").get() as { value: string } | undefined;
-
-    const shopId = shopIdRow ? shopIdRow.value.trim() : "";
-    const secretKey = secretKeyRow ? secretKeyRow.value.trim() : "";
-    const yookassaEnabled = enabledRow ? enabledRow.value === "true" : false;
+    const gateway = db.prepare("SELECT * FROM payment_gateways WHERE provider = 'yookassa' LIMIT 1").get() as any;
+    
+    const shopId = gateway?.merchant_id ? gateway.merchant_id.trim() : "";
+    const secretKey = gateway?.api_key ? gateway.api_key.trim() : "";
+    const yookassaEnabled = gateway ? gateway.is_enabled === 1 : false;
 
     // Use full url path for redirection
-    const returnUrl = `${req.headers.origin || "http://localhost:3000"}/cabinet?yookassa_status=check&order_id=${id}`;
+    const returnUrl = `${req.headers.origin || "http://localhost:3000"}/#/cabinet?yookassa_status=check&order_id=${id}`;
 
     if (yookassaEnabled && shopId && secretKey) {
       try {

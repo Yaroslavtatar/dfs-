@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import { User } from "../types";
-import { KeyRound, Mail, User as UserIcon, AlertCircle, Sparkles, LogIn, UserPlus, ShieldAlert, Lock } from "lucide-react";
-import { motion } from "motion/react";
+import { LogIn, UserPlus, AlertCircle, Mail, KeyRound, User as UserIcon } from "lucide-react";
 
 interface AuthProps {
   onLogin: (email: string, password: string) => Promise<User>;
@@ -44,155 +43,100 @@ export default function Auth({ onLogin, onRegister, theme = "light" }: AuthProps
   const isCyber = theme === "cyber";
 
   return (
-    <motion.div 
-      initial={{ opacity: 0, y: 30, scale: 0.95 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.45, ease: "easeOut" }}
-      whileHover={{ y: -2 }}
-      className={`max-w-md w-full mx-auto rounded-3xl p-6 sm:p-8 relative font-sans shadow-lg border transition-all duration-300 ${
-        isCyber 
-          ? "bg-[#091128]/85 border-[#1A2E66] text-slate-100 shadow-[0_0_30px_rgba(56,189,248,0.08)]" 
-          : "bg-white border-neutral-200 text-[#1A1A1A]"
-      }`} 
-      id="auth-panel-container"
-    >
+    <div className={`max-w-md w-full mx-auto rounded-none p-8 ${
+      isCyber ? "bg-[#0b0c10] text-[#c5c6c7] border border-[#1f2833]" : "bg-[#f3f4f6] border border-[#d1d5db] text-[#111827]"
+    }`}>
       
-      <div className="text-center mb-6">
-        <span className={`text-[10px] font-mono px-3 py-1 rounded-full uppercase tracking-wider ${
-          isCyber ? "bg-[#1E2E6D] text-sky-400" : "bg-neutral-100 text-neutral-600"
-        }`}>
-          Персональный доступ
-        </span>
-        <h3 className={`text-2xl font-serif italic mt-3 font-semibold ${
-          isCyber ? "text-white" : "text-[#1A1A1A]"
-        }`}>
-          {isLogin ? "Вход в Личный Кабинет" : "Регистрация Клиента"}
+      <div className="mb-6">
+        <h3 className="text-xl font-medium">
+          {isLogin ? "Вход в систему" : "Регистрация"}
         </h3>
-        <p className={`text-xs mt-1 ${isCyber ? "text-neutral-400" : "text-neutral-450"}`}>
-          {isLogin ? "Авторизуйтесь для просмотра ваших заказов и платежей" : "Заведите аккаунт для заказа современных IT-решений"}
-        </p>
       </div>
 
       {errorMsg && (
-        <div className={`p-3 border rounded-2xl flex items-start gap-2 text-xs mb-5 ${
-          isCyber ? "bg-red-950/40 border-red-900/60 text-red-300" : "bg-red-50 border-red-200 text-red-700"
-        }`} id="auth-error-box">
-          <AlertCircle size={15} className="mt-0.5 shrink-0 text-red-500" />
-          <span>{errorMsg}</span>
+        <div className={`p-3 text-sm mb-6 ${
+          isCyber ? "text-red-400 bg-red-950/30" : "text-red-600 bg-red-50"
+        }`}>
+          {errorMsg}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4 text-xs font-sans">
+      <form onSubmit={handleSubmit} className="space-y-4">
         
         {!isLogin && (
           <div>
-            <label className={`block font-semibold mb-1 ${isCyber ? "text-neutral-350" : "text-neutral-500"}`}>Имя или Название организации *</label>
-            <div className="relative">
-              <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-neutral-400">
-                <UserIcon size={14} />
-              </span>
-              <input
-                type="text"
-                id="auth-register-name-input"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className={`w-full rounded-xl pl-9 pr-3 py-2.5 font-sans focus:outline-none transition border ${
-                  isCyber 
-                    ? "bg-[#040817] border-[#1C2C5E] text-white focus:border-[#38BDF8]" 
-                    : "bg-neutral-50 border-neutral-200 text-[#1A1A1A] focus:border-neutral-400"
-                }`}
-                placeholder="Иван Петров"
-                required={!isLogin}
-              />
-            </div>
+            <label className={`block text-xs uppercase tracking-wider mb-2 ${isCyber ? "text-neutral-500" : "text-neutral-500"}`}>Имя</label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className={`w-full p-2.5 text-sm outline-none transition-colors ${
+                isCyber 
+                  ? "bg-[#1f2833] text-white focus:bg-[#2b3744]" 
+                  : "bg-white border focus:border-neutral-400"
+              }`}
+              required={!isLogin}
+            />
           </div>
         )}
 
         <div>
-          <label className={`block font-semibold mb-1 ${isCyber ? "text-neutral-350" : "text-neutral-500"}`}>Электронная почта *</label>
-          <div className="relative">
-            <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-neutral-400">
-              <Mail size={14} />
-            </span>
-            <input
-              type="email"
-              id="auth-email-input"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className={`w-full rounded-xl pl-9 pr-3 py-2.5 font-sans focus:outline-none transition border ${
-                isCyber 
-                  ? "bg-[#040817] border-[#1C2C5E] text-white focus:border-[#38BDF8]" 
-                  : "bg-neutral-50 border-neutral-200 text-[#1A1A1A] focus:border-neutral-400"
-              }`}
-              required
-            />
-          </div>
+          <label className={`block text-xs uppercase tracking-wider mb-2 ${isCyber ? "text-neutral-500" : "text-neutral-500"}`}>Email</label>
+          <input
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            className={`w-full p-2.5 text-sm outline-none transition-colors ${
+              isCyber 
+                ? "bg-[#1f2833] text-white focus:bg-[#2b3744]" 
+                : "bg-white border focus:border-neutral-400"
+            }`}
+            required
+          />
         </div>
 
         <div>
-          <label className={`block font-semibold mb-1 ${isCyber ? "text-neutral-350" : "text-neutral-500"}`}>Пароль *</label>
-          <div className="relative">
-            <span className="absolute inset-y-0 left-0 flex items-center pl-3 text-neutral-400">
-              <KeyRound size={14} />
-            </span>
-            <input
-              type="password"
-              id="auth-password-input"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className={`w-full rounded-xl pl-9 pr-3 py-2.5 font-sans focus:outline-none transition border ${
-                isCyber 
-                  ? "bg-[#040817] border-[#1C2C5E] text-white focus:border-[#38BDF8]" 
-                  : "bg-neutral-50 border-neutral-200 text-[#1A1A1A] focus:border-neutral-400"
-              }`}
-              placeholder="••••••••"
-              required
-            />
-          </div>
+          <label className={`block text-xs uppercase tracking-wider mb-2 ${isCyber ? "text-neutral-500" : "text-neutral-500"}`}>Пароль</label>
+          <input
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            className={`w-full p-2.5 text-sm outline-none transition-colors ${
+              isCyber 
+                ? "bg-[#1f2833] text-white focus:bg-[#2b3744]" 
+                : "bg-white border focus:border-neutral-400"
+            }`}
+            required
+          />
         </div>
 
-        <motion.button
-          whileHover={{ scale: 1.015 }}
-          whileTap={{ scale: 0.985 }}
+        <button
           type="submit"
           disabled={loading}
-          id="auth-submit-btn"
-          className={`w-full py-3 font-bold rounded-xl transition duration-150 cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2 mt-2 ${
+          className={`w-full py-3 mt-4 text-sm font-medium transition-colors disabled:opacity-50 ${
             isCyber 
-              ? "bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-500 hover:to-blue-600 text-white" 
-              : "bg-[#1A1A1A] hover:bg-[#2A2A2A] text-white"
+              ? "bg-[#45a29e] hover:bg-[#66fcf1] text-[#0b0c10]" 
+              : "bg-neutral-800 hover:bg-neutral-900 text-white"
           }`}
         >
-          {loading ? (
-            <span className="block border-2 border-neutral-350 border-t-white rounded-full w-4 h-4 animate-spin"></span>
-          ) : isLogin ? (
-            <>
-              <LogIn size={14} /> Войти в систему
-            </>
-          ) : (
-            <>
-              <UserPlus size={14} /> Создать аккаунт
-            </>
-          )}
-        </motion.button>
+          {loading ? "..." : isLogin ? "Войти" : "Продолжить"}
+        </button>
       </form>
 
-      {/* Switch tab buttons */}
-      <div className="text-center mt-4">
+      <div className="mt-6 border-t pt-4 border-neutral-700/30">
         <button
           onClick={() => {
             setIsLogin(!isLogin);
             setErrorMsg("");
           }}
-          className={`text-xs font-sans font-medium transition cursor-pointer ${
-            isCyber ? "text-sky-400 hover:text-sky-300" : "text-neutral-550 hover:text-[#1A1A1A]"
+          className={`text-xs underline-offset-4 hover:underline ${
+            isCyber ? "text-neutral-400" : "text-neutral-500"
           }`}
-          id="auth-switch-tab"
         >
-          {isLogin ? "Еще нет аккаунта? Зарегистрироваться" : "Уже есть аккаунт? Войти со своим логином"}
+          {isLogin ? "Создать новый аккаунт" : "У меня уже есть аккаунт"}
         </button>
       </div>
 
-    </motion.div>
+    </div>
   );
 }
