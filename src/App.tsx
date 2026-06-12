@@ -150,8 +150,25 @@ function AppContent() {
 
   useEffect(() => {
     if (location.search.includes("yookassa_status=check") && token) {
-      loadPrivateUserData(token);
-      navigate("/cabinet", { replace: true });
+      const searchParams = new URLSearchParams(location.search);
+      const orderId = searchParams.get("order_id");
+      
+      const checkPayment = async () => {
+        if (orderId) {
+          try {
+            await fetch(`/api/orders/${orderId}/yookassa-check`, {
+              method: 'POST',
+              headers: { "x-auth-token": token }
+            });
+          } catch (e) {
+            console.error("Failed to check yookassa payment status");
+          }
+        }
+        loadPrivateUserData(token);
+        navigate("/cabinet", { replace: true });
+      };
+      
+      checkPayment();
     }
   }, [location.search, token]);
 

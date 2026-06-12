@@ -163,6 +163,11 @@ db.exec(`
   );
 `);
 
+// Alter table migrations for payment_gateways
+try { db.exec(`ALTER TABLE payment_gateways ADD COLUMN merchant_id TEXT;`); } catch (e: any) {}
+try { db.exec(`ALTER TABLE payment_gateways ADD COLUMN api_key TEXT;`); } catch (e: any) {}
+try { db.exec(`ALTER TABLE orders ADD COLUMN yookassa_payment_id TEXT;`); } catch (e: any) {}
+
 // Enforcement: Only YooKassa allowed
 db.prepare("DELETE FROM payment_gateways WHERE provider != 'yookassa'").run();
 const gatewayCount = db.prepare("SELECT COUNT(*) as count FROM payment_gateways").get() as { count: number };
@@ -354,7 +359,10 @@ async function sendTelegramNotification(message: string) {
 
     // Default to CRYTEAM
     const baseUrlRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_api_base'").get() as { value: string } | undefined;
-    const apiBase = baseUrlRow ? baseUrlRow.value.trim() : "https://api.telegram.org";
+    let apiBase = baseUrlRow ? baseUrlRow.value.trim() : "https://api.telegram.org";
+    if (apiBase && !apiBase.startsWith('http://') && !apiBase.startsWith('https://')) {
+      apiBase = 'https://' + apiBase;
+    }
 
     const url = `${apiBase}/bot${botToken}/sendMessage`;
     await fetch(url, {
@@ -603,7 +611,10 @@ app.post("/api/telegram/test", authenticateUser, requireAdmin, async (req, res) 
     }
     
     const baseUrlRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_api_base'").get() as { value: string } | undefined;
-    const apiBase = baseUrlRow ? baseUrlRow.value.trim() : "https://api.telegram.org";
+    let apiBase = baseUrlRow ? baseUrlRow.value.trim() : "https://api.telegram.org";
+    if (apiBase && !apiBase.startsWith('http://') && !apiBase.startsWith('https://')) {
+      apiBase = 'https://' + apiBase;
+    }
     
     const url = `${apiBase}/bot${bot_token.trim()}/sendMessage`;
     const response = await fetch(url, {
@@ -963,7 +974,8 @@ app.post("/api/orders/:id/yookassa-payment", authenticateUser, async (req, res) 
         });
 
         const data: any = await response.json();
-        if (response.ok && data.confirmation && data.confirmation.confirmation_url) {
+        if (response.ok && data.id && data.confirmation && data.confirmation.confirmation_url) {
+          db.prepare("UPDATE orders SET yookassa_payment_id = ? WHERE id = ?").run(data.id, id);
           res.json({ success: true, redirect_url: data.confirmation.confirmation_url });
           return;
         } else {
@@ -984,6 +996,96 @@ app.post("/api/orders/:id/yookassa-payment", authenticateUser, async (req, res) 
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Ошибка инициализации платежа ЮKassa" });
+  }
+});
+
+// Manual YooKassa status verifier for missing webhooks in local previews
+app.post("/api/orders/:id/yookassa-check", authenticateUser, async (req, res) => {
+  try {
+    const user = (req as any).user;
+    const { id } = req.params;
+
+    const orderQuery = user.role === "admin" 
+      ? db.prepare("SELECT * FROM orders WHERE id = ?") 
+      : db.prepare("SELECT * FROM orders WHERE id = ? AND client_email = ?");
+    
+    const order = user.role === "admin" ? orderQuery.get(Number(id)) : orderQuery.get(Number(id), user.email);
+    if (!order) {
+      res.status(404).json({ error: "Заказ не найден" });
+      return;
+    }
+
+    if ((order as any).billing_status === "paid") {
+      res.json({ success: true, status: "paid" }); // Already paid via webhook or other means
+      return;
+    }
+
+    const yookassaPaymentId = (order as any).yookassa_payment_id;
+    if (!yookassaPaymentId) {
+      res.json({ success: true, status: "unpaid" }); // Wasn't paid through YooKassa or id lost
+      return;
+    }
+
+    const gateway = db.prepare("SELECT * FROM payment_gateways WHERE provider = 'yookassa' LIMIT 1").get() as any;
+    const shopId = gateway?.merchant_id ? gateway.merchant_id.trim() : "";
+    const secretKey = gateway?.api_key ? gateway.api_key.trim() : "";
+    
+    if (gateway && gateway.is_enabled === 1 && shopId && secretKey) {
+      const basicAuth = Buffer.from(`${shopId}:${secretKey}`).toString("base64");
+      
+      const response = await fetch(`https://api.yookassa.ru/v3/payments/${yookassaPaymentId}`, {
+        method: "GET",
+        headers: {
+          "Authorization": `Basic ${basicAuth}`,
+          "Content-Type": "application/json"
+        }
+      });
+
+      const paymentData: any = await response.json();
+      
+      if (response.ok && paymentData && paymentData.status === "succeeded") {
+        // Synthesise the same events as webhook
+        const payReport = `Оплата успешно зачислена через онлайн-кассу ЮKassa. Архитектура утверждена, инициировано базовое кодирование.`;
+
+        db.prepare(`
+          UPDATE orders 
+          SET billing_status = 'paid', status = 'in_progress', progress = 10, automated_report = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).run(payReport, id);
+
+        db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+          .run(
+            (order as any).client_email,
+            "Платеж зачислен системой ЮKassa",
+            `Эквайринг зарегистрировал платеж на сумму ${(order as any).price.toLocaleString("ru-RU")} руб. по заказу #${id}. Началась разработка сайта студией.`
+          );
+
+        const admin = db.prepare("SELECT email FROM users WHERE role = 'admin' LIMIT 1").get() as { email: string } | undefined;
+        if (admin) {
+          db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
+            .run(
+              admin.email,
+              "Поступила оплата заказа (ЮKassa)",
+              `Клиент ${(order as any).client_name} (${(order as any).client_email}) оплатил проект "${(order as any).service_name}" на сумму ${(order as any).price.toLocaleString("ru-RU")} руб.`
+            );
+        }
+
+        const payMsg = `<b>💳 Получена оплата заказа #${id} (ЮKassa)!</b>\n\n<b>Заказчик:</b> ${(order as any).client_name} (${(order as any).client_email})\n<b>Проект:</b> ${(order as any).service_name}\n<b>Сумма платежа:</b> ${(order as any).price.toLocaleString("ru-RU")} ₽\n<b>Статус проекта:</b> В разработке (10%)`;
+        sendTelegramNotification(payMsg);
+
+        res.json({ success: true, status: "paid" });
+        return;
+      } else {
+        res.json({ success: true, status: paymentData.status === "succeeded" ? "paid" : "unpaid" });
+        return;
+      }
+    } else {
+       res.json({ success: true, status: "unpaid" });
+       return;
+    }
+  } catch (error) {
+    console.error("YooKassa manual check error:", error);
+    res.json({ success: false, status: "unknown" });
   }
 });
 
