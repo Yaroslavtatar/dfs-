@@ -60,75 +60,81 @@ export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrder
         html, body {
           background-color: #ffffff !important;
           background-image: none !important;
-          color: #000000 !important;
+          color: #111827 !important;
           margin: 0 !important;
           padding: 0 !important;
           height: auto !important;
+          min-height: auto !important;
           overflow: visible !important;
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
         }
-        /* Hide everything else on the screen */
-        body > * {
-          display: none !important;
+        
+        /* Hide all page content during print */
+        body * {
+          visibility: hidden !important;
         }
-        /* Reveal and float only the invoice modal container on its own printed sheet */
+        
+        /* Show ONLY the invoice area and its contents */
         #invoice-print-area, #invoice-print-area * {
           visibility: visible !important;
-          display: revert !important;
         }
+        
+        /* Position the print area perfectly at the top left of the page */
         #invoice-print-area {
+          visibility: visible !important;
           position: absolute !important;
           top: 0 !important;
           left: 0 !important;
           right: 0 !important;
-          margin: 0 auto !important; /* Perfect horizontal centering on printable width */
-          width: 180mm !important; /* Fits wonderfully inside regular A4 (210mm) / US Letter */
+          margin: 0 auto !important; /* Centering */
+          width: 170mm !important; /* Elegant fit on A4 */
           max-width: 100% !important;
           padding: 10mm !important;
           box-shadow: none !important;
           border: none !important;
           background-color: #ffffff !important;
-          background-image: none !important;
-          color: #000000 !important;
-          overflow: visible !important;
-          max-height: none !important;
+          color: #111827 !important;
+          display: block !important;
+          min-height: auto !important;
         }
-        /* Re-style dark mode objects to pure clean high contrast for ink-saving and sharp looks */
+
+        /* Refine text colors and background styling for absolute pristine look on paper */
         #invoice-print-area * {
+          color: #111827 !important;
           background-color: transparent !important;
-          background-image: none !important;
-          color: #000000 !important;
           border-color: #e5e7eb !important;
           box-shadow: none !important;
         }
-        /* Title design accents stay blue and legible */
-        .text-sky-500, .print\\:text-sky-600 {
+
+        /* Specific text sky colors styling */
+        #invoice-print-area .text-sky-500,
+        #invoice-print-area .text-sky-400 {
           color: #0284c7 !important;
         }
-        /* Highlights total tag on paper */
-        .bg-sky-500, .print-badge-sky {
+
+        /* High-contrast colors for statuses */
+        #invoice-print-area .text-emerald-500, 
+        #invoice-print-area .text-emerald-700 {
+          color: #047857 !important;
+        }
+
+        #invoice-print-area .text-amber-500,
+        #invoice-print-area .text-amber-700 {
+          color: #b45309 !important;
+        }
+
+        /* Highlights total tag on paper with solid sky-blue */
+        #invoice-print-area .bg-sky-500,
+        #invoice-print-area .bg-sky-500 * {
           background-color: #0284c7 !important;
           color: #ffffff !important;
         }
-        .bg-sky-500 * {
-          color: #ffffff !important;
-        }
-        /* Enhance high-contrast invoice table styles */
-        thead tr {
-          background-color: #f3f4f6 !important;
-        }
-        thead th {
-          color: #1f2937 !important;
-          font-weight: 700 !important;
-        }
-        tbody tr {
-          border-bottom: 1px solid #e5e7eb !important;
-        }
+
         /* Define standard portrait dimension pages */
         @page {
           size: A4 portrait;
-          margin: 15mm 10mm 15mm 10mm;
+          margin: 15mm 15mm 15mm 15mm;
         }
       }
     `;
@@ -165,7 +171,22 @@ export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrder
         useCORS: true,
         backgroundColor: isCyber ? "#060D25" : "#ffffff",
         scrollX: 0,
-        scrollY: -window.scrollY // fixes any vertical offset displacements
+        scrollY: -window.scrollY, // fixes any vertical offset displacements
+        onclone: (clonedDoc) => {
+          // Replace unsupported OKLCH colors with safe standard colors
+          const styles = clonedDoc.getElementsByTagName("style");
+          for (let i = 0; i < styles.length; i++) {
+            const styleEl = styles[i];
+            if (styleEl.textContent) {
+              styleEl.textContent = styleEl.textContent.replace(/oklch\([^)]+\)/g, (match) => {
+                if (match.includes("/")) {
+                  return "rgba(14, 165, 233, 0.15)";
+                }
+                return "#0ea5e9";
+              });
+            }
+          }
+        }
       });
 
       const imgData = canvas.toDataURL("image/png", 1.0);
