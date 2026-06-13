@@ -1476,47 +1476,194 @@ app.put("/api/admin/payment-gateways/:id", authenticateUser, requireAdmin, (req,
 // --- IMPORT / EXPORT ROUTES ---
 app.get("/api/admin/export", authenticateUser, requireAdmin, (req, res) => {
   try {
-    const users = db.prepare("SELECT id, email, name, role, created_at FROM users").all();
+    const users = db.prepare("SELECT * FROM users").all();
+    const services = db.prepare("SELECT * FROM services").all();
+    const orders = db.prepare("SELECT * FROM orders").all();
+    const notifications = db.prepare("SELECT * FROM notifications").all();
+    const portfolio = db.prepare("SELECT * FROM portfolio").all();
     const settings = db.prepare("SELECT * FROM settings").all();
-    res.json({ users, settings });
-  } catch (error) {
-    res.status(500).json({ error: "Ошибка при экспорте данных" });
+    const payment_gateways = db.prepare("SELECT * FROM payment_gateways").all();
+
+    res.json({
+      metadata: {
+        exported_at: new Date().toISOString(),
+        version: "2.0"
+      },
+      users,
+      services,
+      orders,
+      notifications,
+      portfolio,
+      settings,
+      payment_gateways
+    });
+  } catch (error: any) {
+    console.error("Export error:", error);
+    res.status(500).json({ error: "Ошибка при экспорте данных: " + error.message });
   }
 });
 
 app.post("/api/admin/import", authenticateUser, requireAdmin, (req, res) => {
   try {
-    const { users, settings } = req.body;
+    const { users, services, orders, notifications, portfolio, settings, payment_gateways } = req.body;
     
-    db.transaction(() => {
-      // Basic import for settings
-      if (settings && Array.isArray(settings)) {
-        const stmt = db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)");
-        for (const s of settings) {
-          if (s.key && s.value !== undefined) {
-             stmt.run(s.key, s.value);
-          }
-        }
-      }
-      
-      // Basic import for users
-      if (users && Array.isArray(users)) {
-        const checkStmt = db.prepare("SELECT id FROM users WHERE email = ?");
-        const updateStmt = db.prepare("UPDATE users SET name = ?, role = ? WHERE email = ?");
-        for (const u of users) {
-          if (u.email) {
-            const exists = checkStmt.get(u.email);
-            if (exists) {
-               updateStmt.run(u.name || "User", u.role || "user", u.email);
+    // Disable foreign keys temporarily during the import transaction to avoid cascade deletion or constraint failures
+    db.pragma("foreign_keys = OFF");
+
+    try {
+      db.transaction(() => {
+        // 1. Settings
+        if (settings && Array.isArray(settings)) {
+          db.prepare("DELETE FROM settings").run();
+          const stmt = db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)");
+          for (const s of settings) {
+            if (s.key && s.value !== undefined) {
+               stmt.run(s.key, String(s.value));
             }
           }
         }
-      }
-    })();
+        
+        // 2. Users
+        if (users && Array.isArray(users)) {
+          db.prepare("DELETE FROM users").run();
+          const stmt = db.prepare(`
+            INSERT OR REPLACE INTO users (id, email, name, password_hash, salt, role, created_at, telegram_client_chat_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const u of users) {
+             stmt.run(
+               u.id !== undefined ? u.id : null,
+               u.email,
+               u.name || "Пользователь",
+               u.password_hash || "",
+               u.salt || "",
+               u.role || "client",
+               u.created_at || new Date().toISOString(),
+               u.telegram_client_chat_id || null
+             );
+          }
+        }
+
+        // 3. Services
+        if (services && Array.isArray(services)) {
+          db.prepare("DELETE FROM services").run();
+          const stmt = db.prepare(`
+            INSERT OR REPLACE INTO services (id, name, description, price, category, delivery_days, price_type)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const s of services) {
+             stmt.run(
+               s.id !== undefined ? s.id : null,
+               s.name,
+               s.description || "",
+               Number(s.price || 0),
+               s.category || "Разработка",
+               Number(s.delivery_days || 1),
+               s.price_type || "budget"
+             );
+          }
+        }
+
+        // 4. Orders
+        if (orders && Array.isArray(orders)) {
+          db.prepare("DELETE FROM orders").run();
+          const stmt = db.prepare(`
+            INSERT OR REPLACE INTO orders (
+              id, client_email, client_name, service_id, service_name, price, 
+              status, progress, automated_report, billing_status, created_at, updated_at, 
+              yookassa_payment_id, requires_payment_approval, is_payment_approved
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const o of orders) {
+             stmt.run(
+               o.id !== undefined ? o.id : null,
+               o.client_email,
+               o.client_name || "Клиент",
+               o.service_id !== undefined ? o.service_id : null,
+               o.service_name || "",
+               Number(o.price || 0),
+               o.status || "pending",
+               Number(o.progress || 0),
+               o.automated_report || "",
+               o.billing_status || "unpaid",
+               o.created_at || new Date().toISOString(),
+               o.updated_at || new Date().toISOString(),
+               o.yookassa_payment_id || null,
+               o.requires_payment_approval !== undefined ? Number(o.requires_payment_approval) : 0,
+               o.is_payment_approved !== undefined ? Number(o.is_payment_approved) : 0
+             );
+          }
+        }
+
+        // 5. Notifications
+        if (notifications && Array.isArray(notifications)) {
+          db.prepare("DELETE FROM notifications").run();
+          const stmt = db.prepare(`
+            INSERT OR REPLACE INTO notifications (id, user_email, title, message, read, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+          `);
+          for (const n of notifications) {
+             stmt.run(
+               n.id !== undefined ? n.id : null,
+               n.user_email,
+               n.title || "",
+               n.message || "",
+               n.read !== undefined ? Number(n.read) : 0,
+               n.created_at || new Date().toISOString()
+             );
+          }
+        }
+
+        // 6. Portfolio
+        if (portfolio && Array.isArray(portfolio)) {
+          db.prepare("DELETE FROM portfolio").run();
+          const stmt = db.prepare(`
+            INSERT OR REPLACE INTO portfolio (id, title, description, category, image_url, client_name, link, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const p of portfolio) {
+             stmt.run(
+               p.id !== undefined ? p.id : null,
+               p.title,
+               p.description || "",
+               p.category || "",
+               p.image_url || "",
+               p.client_name || null,
+               p.link || null,
+               p.created_at || new Date().toISOString()
+             );
+          }
+        }
+
+        // 7. Payment Gateways
+        if (payment_gateways && Array.isArray(payment_gateways)) {
+          db.prepare("DELETE FROM payment_gateways").run();
+          const stmt = db.prepare(`
+            INSERT OR REPLACE INTO payment_gateways (id, name, is_enabled, merchant_id, api_key, provider, description)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const g of payment_gateways) {
+             stmt.run(
+               g.id,
+               g.name || "",
+               g.is_enabled !== undefined ? Number(g.is_enabled) : 1,
+               g.merchant_id || null,
+               g.api_key || null,
+               g.provider || "yookassa",
+               g.description || null
+             );
+          }
+        }
+      })();
+    } finally {
+      db.pragma("foreign_keys = ON");
+    }
     
     res.json({ success: true });
-  } catch (error) {
-    res.status(500).json({ error: "Ошибка при импорте данных" });
+  } catch (error: any) {
+    console.error("Import error:", error);
+    res.status(500).json({ error: "Ошибка при импорте данных: " + error.message });
   }
 });
 

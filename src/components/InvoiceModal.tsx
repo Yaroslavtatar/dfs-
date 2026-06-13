@@ -52,73 +52,153 @@ export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrder
   const totalAmount = clientOrders.reduce((sum, order) => sum + (order.price || 0), 0);
 
   const handlePrint = () => {
-    // Inject a print style dynamically to ensure colors are exact and high contrast
+    // Inject print style dynamics to ensure perfect centering, high-contrast black/white styling, and exact element margins
     const style = document.createElement('style');
     style.innerHTML = `
       @media print {
-        body * {
-          visibility: hidden;
-        }
-        #invoice-print-area, #invoice-print-area * {
-          visibility: visible;
-        }
-        #invoice-print-area {
-          position: absolute;
-          left: 0;
-          top: 0;
-          width: 100%;
-          margin: 0;
-          padding: 0;
-        }
-        body {
+        /* Set base document background to white and remove all window decorations */
+        html, body {
+          background-color: #ffffff !important;
+          background-image: none !important;
+          color: #000000 !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          height: auto !important;
+          overflow: visible !important;
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
         }
-        @page { size: auto;  margin: 0mm; }
-        .print-force-black {
-           color: #000 !important;
+        /* Hide everything else on the screen */
+        body > * {
+          display: none !important;
         }
-        .print-force-border {
-           border-color: #000 !important;
-           border-width: 1px !important;
+        /* Reveal and float only the invoice modal container on its own printed sheet */
+        #invoice-print-area, #invoice-print-area * {
+          visibility: visible !important;
+          display: revert !important;
+        }
+        #invoice-print-area {
+          position: absolute !important;
+          top: 0 !important;
+          left: 0 !important;
+          right: 0 !important;
+          margin: 0 auto !important; /* Perfect horizontal centering on printable width */
+          width: 180mm !important; /* Fits wonderfully inside regular A4 (210mm) / US Letter */
+          max-width: 100% !important;
+          padding: 10mm !important;
+          box-shadow: none !important;
+          border: none !important;
+          background-color: #ffffff !important;
+          background-image: none !important;
+          color: #000000 !important;
+          overflow: visible !important;
+          max-height: none !important;
+        }
+        /* Re-style dark mode objects to pure clean high contrast for ink-saving and sharp looks */
+        #invoice-print-area * {
+          background-color: transparent !important;
+          background-image: none !important;
+          color: #000000 !important;
+          border-color: #e5e7eb !important;
+          box-shadow: none !important;
+        }
+        /* Title design accents stay blue and legible */
+        .text-sky-500, .print\\:text-sky-600 {
+          color: #0284c7 !important;
+        }
+        /* Highlights total tag on paper */
+        .bg-sky-500, .print-badge-sky {
+          background-color: #0284c7 !important;
+          color: #ffffff !important;
+        }
+        .bg-sky-500 * {
+          color: #ffffff !important;
+        }
+        /* Enhance high-contrast invoice table styles */
+        thead tr {
+          background-color: #f3f4f6 !important;
+        }
+        thead th {
+          color: #1f2937 !important;
+          font-weight: 700 !important;
+        }
+        tbody tr {
+          border-bottom: 1px solid #e5e7eb !important;
+        }
+        /* Define standard portrait dimension pages */
+        @page {
+          size: A4 portrait;
+          margin: 15mm 10mm 15mm 10mm;
         }
       }
     `;
     document.head.appendChild(style);
-    window.print();
+    
+    // Slight timeout ensures styles are correctly bounded before invoking system dialog
     setTimeout(() => {
+      window.print();
       document.head.removeChild(style);
-    }, 1000);
+    }, 150);
   };
 
   const handleDownloadPDF = async () => {
     if (!invoiceRef.current) return;
     setIsGeneratingPdf(true);
+    
+    const element = invoiceRef.current;
+    
+    // Save original styles to restore them perfectly after rendering
+    const originalMaxHeight = element.style.maxHeight;
+    const originalOverflowY = element.style.overflowY;
+    const originalWidth = element.style.width;
+    const originalMaxWidth = element.style.maxWidth;
+
+    // Remove heights or scrolling, and force a unified desktop aspect ratio for clean output on both mobile & desktop
+    element.style.maxHeight = "none";
+    element.style.overflowY = "visible";
+    element.style.width = "850px";
+    element.style.maxWidth = "850px";
+
     try {
-      const element = invoiceRef.current;
       const canvas = await html2canvas(element, {
-        scale: 4, // High quality
+        scale: 3, // High quality factor for pristine text resolution
         useCORS: true,
         backgroundColor: isCyber ? "#060D25" : "#ffffff",
-        windowWidth: element.scrollWidth,
-        windowHeight: element.scrollHeight
+        scrollX: 0,
+        scrollY: -window.scrollY // fixes any vertical offset displacements
       });
 
-      const imgData = canvas.toDataURL("image/jpeg", 1.0);
+      const imgData = canvas.toDataURL("image/png", 1.0);
       const pdf = new jsPDF({
         orientation: "portrait",
         unit: "mm",
         format: "a4"
       });
 
-      const pdfWidth = pdf.internal.pageSize.getWidth();
-      const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+      const pdfWidth = pdf.internal.pageSize.getWidth(); // 210mm
+      const pdfHeight = pdf.internal.pageSize.getHeight(); // 297mm
+      
+      const imgWidth = pdfWidth - 20; // leaves elegant 10mm left and right margins
+      const imgHeight = (canvas.height * imgWidth) / canvas.width;
+      
+      const marginX = 10;
+      let marginY = 10;
+      
+      // Center vertically if the content fits comfortably within a single A4 page
+      if (imgHeight < pdfHeight - 20) {
+        marginY = (pdfHeight - imgHeight) / 2;
+      }
 
-      pdf.addImage(imgData, "JPEG", 0, 0, pdfWidth, pdfHeight);
+      pdf.addImage(imgData, "PNG", marginX, marginY, imgWidth, imgHeight);
       pdf.save(`Счет-на-оплату_${invoiceNumber}.pdf`);
     } catch (e) {
       console.error("Error generating PDF:", e);
     } finally {
+      // Restore view properties untouched
+      element.style.maxHeight = originalMaxHeight;
+      element.style.overflowY = originalOverflowY;
+      element.style.width = originalWidth;
+      element.style.maxWidth = originalMaxWidth;
       setIsGeneratingPdf(false);
     }
   };

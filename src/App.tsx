@@ -16,7 +16,7 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 
 function HelpPage({ theme }: { theme: "light" | "cyber" }) {
-  const [contactInfo, setContactInfo] = React.useState({
+  const [contactInfo, setContactInfo] = useState({
     email: "info@cryteam.ru",
     telegram: "@cryteam_support",
     telegramLink: "https://t.me/cryteam_support",
@@ -24,7 +24,7 @@ function HelpPage({ theme }: { theme: "light" | "cyber" }) {
     address: ""
   });
 
-  React.useEffect(() => {
+  useEffect(() => {
     const fetchSettings = async () => {
       try {
         const res = await fetch("/api/settings");
