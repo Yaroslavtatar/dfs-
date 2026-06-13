@@ -136,7 +136,9 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
                   </div>
 
                   <div className="flex flex-col leading-none text-right">
-                    <span className="text-[10px] text-[#8a95a5] uppercase tracking-wide mb-1">Ориент. бюджет</span>
+                    <span className="text-[10px] text-[#8a95a5] uppercase tracking-wide mb-1">
+                      {service.price_type === 'price' ? "Цена" : "Примерный бюджет"}
+                    </span>
                     <span className="text-sm font-semibold font-mono text-white">
                       {(service.price ?? 0).toLocaleString("ru-RU")} <span className="text-[10px] text-[#8a95a5]">₽</span>
                     </span>
@@ -211,7 +213,7 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
             </div>
             <div className="mt-6 pt-4 border-t border-[#242d3d]/50 flex items-center justify-between">
               <div className="flex flex-col leading-none">
-                <span className="text-[10px] text-[#8a95a5] uppercase tracking-wide mb-1">Ориент. бюджет</span>
+                <span className="text-[10px] text-[#8a95a5] uppercase tracking-wide mb-1">Примерный бюджет</span>
                 <span className="text-sm font-semibold font-mono text-white">
                   Договорная
                 </span>

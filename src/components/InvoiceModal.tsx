@@ -56,6 +56,20 @@ export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrder
     const style = document.createElement('style');
     style.innerHTML = `
       @media print {
+        body * {
+          visibility: hidden;
+        }
+        #invoice-print-area, #invoice-print-area * {
+          visibility: visible;
+        }
+        #invoice-print-area {
+          position: absolute;
+          left: 0;
+          top: 0;
+          width: 100%;
+          margin: 0;
+          padding: 0;
+        }
         body {
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
@@ -163,6 +177,7 @@ export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrder
 
             {/* Document Content */}
             <div 
+              id="invoice-print-area"
               ref={invoiceRef}
               className={`p-8 sm:p-12 overflow-y-auto max-h-[80vh] print:max-h-none print:overflow-visible print:p-8 print:m-0 print:bg-white print:text-black ${
                 isCyber ? "bg-[#060D25] text-slate-300" : "bg-white text-neutral-900"

@@ -107,7 +107,8 @@ db.exec(`
     description TEXT NOT NULL,
     price REAL NOT NULL,
     category TEXT NOT NULL,
-    delivery_days INTEGER NOT NULL
+    delivery_days INTEGER NOT NULL,
+    price_type TEXT NOT NULL DEFAULT 'budget'
   );
 
   CREATE TABLE IF NOT EXISTS orders (
@@ -167,6 +168,9 @@ db.exec(`
 try { db.exec(`ALTER TABLE payment_gateways ADD COLUMN merchant_id TEXT;`); } catch (e: any) {}
 try { db.exec(`ALTER TABLE payment_gateways ADD COLUMN api_key TEXT;`); } catch (e: any) {}
 try { db.exec(`ALTER TABLE orders ADD COLUMN yookassa_payment_id TEXT;`); } catch (e: any) {}
+try { db.exec(`ALTER TABLE orders ADD COLUMN requires_payment_approval INTEGER DEFAULT 0;`); } catch (e: any) {}
+try { db.exec(`ALTER TABLE orders ADD COLUMN is_payment_approved INTEGER DEFAULT 0;`); } catch (e: any) {}
+try { db.exec(`ALTER TABLE services ADD COLUMN price_type TEXT DEFAULT 'budget';`); } catch (e: any) {}
 
 // Enforcement: Only YooKassa allowed
 db.prepare("DELETE FROM payment_gateways WHERE provider != 'yookassa'").run();
@@ -673,10 +677,10 @@ app.post("/api/services", authenticateUser, requireAdmin, (req, res) => {
     }
 
     const insert = db.prepare(`
-      INSERT INTO services (name, description, price, category, delivery_days)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO services (name, description, price, category, delivery_days, price_type)
+      VALUES (?, ?, ?, ?, ?, ?)
     `);
-    const result = insert.run(name.trim(), description.trim(), Number(price), category.trim(), Number(delivery_days));
+    const result = insert.run(name.trim(), description.trim(), Number(price), category.trim(), Number(delivery_days), req.body.price_type || 'budget');
     
     res.status(201).json({
       id: result.lastInsertRowid,
@@ -703,10 +707,10 @@ app.put("/api/services/:id", authenticateUser, requireAdmin, (req, res) => {
 
     const update = db.prepare(`
       UPDATE services 
-      SET name = ?, description = ?, price = ?, category = ?, delivery_days = ?
+      SET name = ?, description = ?, price = ?, category = ?, delivery_days = ?, price_type = ?
       WHERE id = ?
     `);
-    const result = update.run(name.trim(), description.trim(), Number(price), category.trim(), Number(delivery_days), Number(id));
+    const result = update.run(name.trim(), description.trim(), Number(price), category.trim(), Number(delivery_days), req.body.price_type || 'budget', Number(id));
 
     if (result.changes === 0) {
       res.status(404).json({ error: "Услуга не найдена" });
@@ -875,6 +879,11 @@ app.post("/api/orders/:id/pay", authenticateUser, (req, res) => {
       return;
     }
 
+    if ((order as any).requires_payment_approval === 1 && (order as any).is_payment_approved === 0) {
+      res.status(403).json({ error: "Оплата заблокирована. Ожидается подтверждение администратора." });
+      return;
+    }
+
     const payReport = `Оплата успешно получена. Заказ передан в разработку. Стартовый аудит проекта запланирован в ближайшее время.`;
 
     db.prepare(`
@@ -934,14 +943,20 @@ app.post("/api/orders/:id/yookassa-payment", authenticateUser, async (req, res) 
       return;
     }
 
+    if ((order as any).requires_payment_approval === 1 && (order as any).is_payment_approved === 0) {
+      res.status(403).json({ error: "Оплата заблокирована. Ожидается подтверждение администратора." });
+      return;
+    }
+
     const gateway = db.prepare("SELECT * FROM payment_gateways WHERE provider = 'yookassa' LIMIT 1").get() as any;
     
     const shopId = gateway?.merchant_id ? gateway.merchant_id.trim() : "";
     const secretKey = gateway?.api_key ? gateway.api_key.trim() : "";
     const yookassaEnabled = gateway ? gateway.is_enabled === 1 : false;
 
-    // Use full url path for redirection
-    const returnUrl = `${req.headers.origin || "http://localhost:3000"}/#/cabinet?yookassa_status=check&order_id=${id}`;
+    // Use full url path for redirection and put query params BEFORE the hash to prevent Yookassa stripping them
+    const baseUrl = req.headers.origin || "http://localhost:3000";
+    const returnUrl = `${baseUrl}/?yookassa_status=check&order_id=${id}#/cabinet`;
 
     if (yookassaEnabled && shopId && secretKey) {
       try {
@@ -1143,7 +1158,7 @@ app.post("/api/payments/yookassa-webhook", (req, res) => {
 app.put("/api/orders/:id/status", authenticateUser, requireAdmin, (req, res) => {
   try {
     const { id } = req.params;
-    const { status, progress, custom_report, price, billing_status } = req.body;
+    const { status, progress, custom_report, price, billing_status, requires_payment_approval, is_payment_approved } = req.body;
 
     if (!status || isNaN(progress)) {
       res.status(400).json({ error: "Укажите статус и прогресс от 0 до 100" });
@@ -1172,12 +1187,14 @@ app.put("/api/orders/:id/status", authenticateUser, requireAdmin, (req, res) => 
 
     const updatePrice = price !== undefined ? Number(price) : order.price;
     const updateBillingStatus = billing_status || order.billing_status;
+    const reqApproval = requires_payment_approval !== undefined ? Number(requires_payment_approval) : order.requires_payment_approval;
+    const isApproved = is_payment_approved !== undefined ? Number(is_payment_approved) : order.is_payment_approved;
 
     db.prepare(`
       UPDATE orders 
-      SET status = ?, progress = ?, automated_report = ?, price = ?, billing_status = ?, updated_at = CURRENT_TIMESTAMP
+      SET status = ?, progress = ?, automated_report = ?, price = ?, billing_status = ?, requires_payment_approval = ?, is_payment_approved = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
-    `).run(status, Number(progress), report, updatePrice, updateBillingStatus, Number(id));
+    `).run(status, Number(progress), report, updatePrice, updateBillingStatus, reqApproval, isApproved, Number(id));
 
     // Notify user
     const statusTextMap: Record<string, string> = {
@@ -1389,6 +1406,33 @@ app.delete("/api/portfolio/:id", authenticateUser, requireAdmin, (req, res) => {
   }
 });
 
+app.put("/api/portfolio/:id", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { id } = req.params;
+    const { title, description, category, image_url, client_name, link } = req.body;
+    
+    if (!title || !description || !category || !image_url) {
+      res.status(400).json({ error: "Пожалуйста, укажите название, описание, категорию и ссылку на картинку" });
+      return;
+    }
+
+    const result = db.prepare(`
+      UPDATE portfolio 
+      SET title = ?, description = ?, category = ?, image_url = ?, client_name = ?, link = ?
+      WHERE id = ?
+    `).run(title, description, category, image_url, client_name || null, link || null, Number(id));
+
+    if (result.changes === 0) {
+      res.status(404).json({ error: "Работа не найдена" });
+      return;
+    }
+
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось обновить работу" });
+  }
+});
+
 // --- PAYMENT GATEWAY ROUTES ---
 app.get("/api/payment-gateways", (req, res) => {
   try {
@@ -1428,6 +1472,53 @@ app.put("/api/admin/payment-gateways/:id", authenticateUser, requireAdmin, (req,
   }
 });
 
+
+// --- IMPORT / EXPORT ROUTES ---
+app.get("/api/admin/export", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const users = db.prepare("SELECT id, email, name, role, created_at FROM users").all();
+    const settings = db.prepare("SELECT * FROM settings").all();
+    res.json({ users, settings });
+  } catch (error) {
+    res.status(500).json({ error: "Ошибка при экспорте данных" });
+  }
+});
+
+app.post("/api/admin/import", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const { users, settings } = req.body;
+    
+    db.transaction(() => {
+      // Basic import for settings
+      if (settings && Array.isArray(settings)) {
+        const stmt = db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)");
+        for (const s of settings) {
+          if (s.key && s.value !== undefined) {
+             stmt.run(s.key, s.value);
+          }
+        }
+      }
+      
+      // Basic import for users
+      if (users && Array.isArray(users)) {
+        const checkStmt = db.prepare("SELECT id FROM users WHERE email = ?");
+        const updateStmt = db.prepare("UPDATE users SET name = ?, role = ? WHERE email = ?");
+        for (const u of users) {
+          if (u.email) {
+            const exists = checkStmt.get(u.email);
+            if (exists) {
+               updateStmt.run(u.name || "User", u.role || "user", u.email);
+            }
+          }
+        }
+      }
+    })();
+    
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: "Ошибка при импорте данных" });
+  }
+});
 
 /* --- VITE AND STATIC ASSETS HANDLER --- */
 async function startServer() {

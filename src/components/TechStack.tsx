@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { Code2, Database, Shield, BarChart3, Laptop, Cpu, Terminal, Search, Settings } from "lucide-react";
 
 interface TechStackProps {
@@ -8,6 +8,28 @@ interface TechStackProps {
 export default function TechStack({ theme = "cyber" }: TechStackProps) {
   const [activeCategory, setActiveCategory] = useState<"all" | "frontend" | "backend" | "db" | "sec">("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [config, setConfig] = useState({
+    title: "Инфраструктура веб-студии",
+    desc: "Мы собираем проекты на основе современного, открытого и быстрого системного ПО, сводя к нулю риски безопасности и увеличивая производительность сервисов."
+  });
+
+  useEffect(() => {
+    const fetchSettings = async () => {
+      try {
+        const res = await fetch("/api/settings");
+        if (res.ok) {
+          const data = await res.json();
+          setConfig(prev => ({
+            title: data.studio_infrastructure_title || prev.title,
+            desc: data.studio_infrastructure_desc || prev.desc
+          }));
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    };
+    fetchSettings();
+  }, []);
 
   const isCyber = theme === "cyber";
 
@@ -43,10 +65,10 @@ export default function TechStack({ theme = "cyber" }: TechStackProps) {
             Архитектурный стандарт
           </span>
           <h3 className={`font-sans text-lg sm:text-xl mt-1 font-semibold ${isCyber ? "text-white" : "text-[#1A1A1A]"}`}>
-            Инфраструктура веб-студии
+            {config.title}
           </h3>
           <p className={`text-xs max-w-xl mt-1.5 leading-relaxed ${isCyber ? "text-[#8a95a5]" : "text-neutral-550"}`}>
-            Мы собираем проекты на основе современного, открытого и быстрого системного ПО, сводя к нулю риски безопасности и увеличивая производительность сервисов.
+            {config.desc}
           </p>
         </div>
 

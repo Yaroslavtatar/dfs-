@@ -16,6 +16,35 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 
 function HelpPage({ theme }: { theme: "light" | "cyber" }) {
+  const [contactInfo, setContactInfo] = React.useState({
+    email: "info@cryteam.ru",
+    telegram: "@cryteam_support",
+    telegramLink: "https://t.me/cryteam_support",
+    phone: "+7 (495) 000-00-00",
+    address: ""
+  });
+
+  React.useEffect(() => {
+    const fetchSettings = async () => {
+      try {
+        const res = await fetch("/api/settings");
+        if (res.ok) {
+          const data = await res.json();
+          setContactInfo(prev => ({
+            ...prev,
+            email: data.studio_email || prev.email,
+            phone: data.studio_phone || prev.phone,
+            address: data.studio_address || prev.address,
+            telegramLink: data.telegram_link || prev.telegramLink,
+          }));
+        }
+      } catch (e) {
+        console.error(e);
+      }
+    };
+    fetchSettings();
+  }, []);
+
   return (
     <div className="py-24 px-4 text-center max-w-2xl mx-auto">
       <h2 className={`text-3xl font-normal tracking-tight mb-8 ${theme === "cyber" ? "text-white" : "text-[#1C2C40]"}`}>Контакты</h2>
@@ -25,13 +54,23 @@ function HelpPage({ theme }: { theme: "light" | "cyber" }) {
         </p>
         <div className="space-y-4">
           <div className="flex items-center gap-3">
-            <span className={`font-bold ${theme === "cyber" ? "text-sky-400" : "text-neutral-900"}`}>Email:</span>
-            <a href="mailto:info@cryteam.ru" className="hover:underline">info@cryteam.ru</a>
+            <span className={`font-bold min-w-[70px] ${theme === "cyber" ? "text-sky-400" : "text-neutral-900"}`}>Email:</span>
+            <a href={`mailto:${contactInfo.email}`} className="hover:underline text-sm">{contactInfo.email}</a>
           </div>
           <div className="flex items-center gap-3">
-            <span className={`font-bold ${theme === "cyber" ? "text-sky-400" : "text-neutral-900"}`}>Telegram:</span>
-            <a href="https://t.me/cryteam_support" target="_blank" rel="noopener noreferrer" className="hover:underline">@cryteam_support</a>
+            <span className={`font-bold min-w-[70px] ${theme === "cyber" ? "text-sky-400" : "text-neutral-900"}`}>Telegram:</span>
+            <a href={contactInfo.telegramLink} target="_blank" rel="noopener noreferrer" className="hover:underline text-sm">{contactInfo.telegramLink}</a>
           </div>
+          <div className="flex items-center gap-3">
+            <span className={`font-bold min-w-[70px] ${theme === "cyber" ? "text-sky-400" : "text-neutral-900"}`}>Телефон:</span>
+            <a href={`tel:${contactInfo.phone}`} className="hover:underline text-sm">{contactInfo.phone}</a>
+          </div>
+          {contactInfo.address && (
+            <div className="flex items-center gap-3">
+              <span className={`font-bold min-w-[70px] ${theme === "cyber" ? "text-sky-400" : "text-neutral-900"}`}>Адрес:</span>
+              <span className="text-sm">{contactInfo.address}</span>
+            </div>
+          )}
         </div>
       </div>
     </div>
@@ -149,14 +188,18 @@ function AppContent() {
   }, []);
 
   useEffect(() => {
-    if (location.search.includes("yookassa_status=check") && token) {
-      const searchParams = new URLSearchParams(location.search);
-      const orderId = searchParams.get("order_id");
+    // Check both standard location.search and raw URL just in case HashRouter missed it
+    const searchString = location.search || window.location.search || (window.location.href.split("?")[1] ? "?" + window.location.href.split("?")[1] : "");
+    if (searchString.includes("yookassa_status=check") && token) {
+      const searchParams = new URLSearchParams(searchString);
+      const orderId = searchParams.get("order_id") || searchParams.get("?order_id");
       
       const checkPayment = async () => {
         if (orderId) {
           try {
-            await fetch(`/api/orders/${orderId}/yookassa-check`, {
+            // Give Yookassa 2s to sync internally before we ping them
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            await fetch(`/api/orders/${orderId.replace(/[^0-9]/g, '')}/yookassa-check`, {
               method: 'POST',
               headers: { "x-auth-token": token }
             });
@@ -166,11 +209,17 @@ function AppContent() {
         }
         loadPrivateUserData(token);
         navigate("/cabinet", { replace: true });
+        
+        // Clean up URL if possible
+        if (window.history.replaceState) {
+           const cleanUrl = window.location.href.split('?')[0];
+           window.history.replaceState(null, '', cleanUrl);
+        }
       };
       
       checkPayment();
     }
-  }, [location.search, token]);
+  }, [location.search, token, navigate]);
 
   const login = async (email: string, password: string): Promise<User> => {
     const res = await fetch("/api/auth/login", {
@@ -484,6 +533,28 @@ function AppContent() {
     }
   };
 
+  const handleEditPortfolioProject = async (id: number, project: Omit<PortfolioProject, "id" | "created_at">) => {
+    if (!token) return;
+    try {
+      const res = await fetch(`/api/portfolio/${id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          "x-auth-token": token
+        },
+        body: JSON.stringify(project)
+      });
+      if (res.ok) {
+        await loadPublicData();
+      } else {
+        const data = await res.json();
+        throw new Error(data.error || "Ошибка обновления в портфолио");
+      }
+    } catch (e) {
+      alert("Не удалось обновить проект");
+    }
+  };
+
   return (
     <div className={`min-h-screen flex flex-col font-sans antialiased transition-colors duration-500 ${
       theme === "cyber" 
@@ -758,6 +829,7 @@ function AppContent() {
                     user={user}
                     onAddProject={handleAddPortfolioProject}
                     onDeleteProject={handleDeletePortfolioProject}
+                    onEditProject={handleEditPortfolioProject}
                     theme={theme}
                   />
                 </motion.div>

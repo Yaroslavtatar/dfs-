@@ -13,6 +13,7 @@ export interface Service {
   price: number;
   category: string;
   delivery_days: number;
+  price_type?: 'price' | 'budget';
 }
 
 export interface Order {
@@ -26,6 +27,8 @@ export interface Order {
   progress: number;
   automated_report: string;
   billing_status: 'unpaid' | 'paid';
+  requires_payment_approval?: number;
+  is_payment_approved?: number;
   created_at: string;
   updated_at: string;
 }

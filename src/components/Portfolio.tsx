@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { PortfolioProject, User } from "../types";
-import { Plus, Trash2, ArrowUpRight, Filter, AlertCircle, Loader2 } from "lucide-react";
+import { Plus, Trash2, ArrowUpRight, Filter, AlertCircle, Loader2, Edit } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
 interface PortfolioProps {
@@ -8,12 +8,14 @@ interface PortfolioProps {
   user: User | null;
   onAddProject: (project: Omit<PortfolioProject, "id" | "created_at">) => Promise<void>;
   onDeleteProject: (id: number) => Promise<void>;
+  onEditProject?: (id: number, project: Omit<PortfolioProject, "id" | "created_at">) => Promise<void>;
   theme?: "light" | "cyber";
 }
 
-export default function Portfolio({ projects, user, onAddProject, onDeleteProject, theme = "light" }: PortfolioProps) {
+export default function Portfolio({ projects, user, onAddProject, onDeleteProject, onEditProject, theme = "light" }: PortfolioProps) {
   const [activeTab, setActiveTab] = useState<string>("Все");
   const [showAddForm, setShowAddForm] = useState<boolean>(false);
+  const [editingProjectId, setEditingProjectId] = useState<number | null>(null);
   
   // Form input fields
   const [title, setTitle] = useState<string>("");
@@ -34,7 +36,30 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
     ? projects
     : projects.filter(p => p.category.toLowerCase() === activeTab.toLowerCase());
 
-  const handleCreate = async (e: React.FormEvent) => {
+  const handleOpenEdit = (p: PortfolioProject) => {
+    setTitle(p.title);
+    setDescription(p.description);
+    setCategory(p.category);
+    setImageUrl(p.image_url);
+    setClientName(p.client_name || "");
+    setLink(p.link || "");
+    setEditingProjectId(p.id);
+    setShowAddForm(true);
+  };
+
+  const clearForm = () => {
+    setTitle("");
+    setDescription("");
+    setCategory("Web-приложения");
+    setImageUrl("");
+    setClientName("");
+    setLink("");
+    setEditingProjectId(null);
+    setShowAddForm(false);
+    setErrorMsg("");
+  };
+
+  const handleCreateOrUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !description || !imageUrl) {
       setErrorMsg("Заполните обязательные поля: название, описание и ссылку на изображение!");
@@ -45,24 +70,28 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
     setErrorMsg("");
 
     try {
-      await onAddProject({
-        title,
-        description,
-        category,
-        image_url: imageUrl,
-        client_name: clientName || undefined,
-        link: link || undefined
-      });
-
-      // Clear form inputs
-      setTitle("");
-      setDescription("");
-      setImageUrl("");
-      setClientName("");
-      setLink("");
-      setShowAddForm(false);
+      if (editingProjectId && onEditProject) {
+        await onEditProject(editingProjectId, {
+          title,
+          description,
+          category,
+          image_url: imageUrl,
+          client_name: clientName || undefined,
+          link: link || undefined
+        });
+      } else {
+        await onAddProject({
+          title,
+          description,
+          category,
+          image_url: imageUrl,
+          client_name: clientName || undefined,
+          link: link || undefined
+        });
+      }
+      clearForm();
     } catch (err: any) {
-      setErrorMsg(err.message || "Ошибка при добавлении в портфолио");
+      setErrorMsg(err.message || "Ошибка сохранения");
     } finally {
       setIsSubmitting(false);
     }
@@ -104,9 +133,11 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
             ? "bg-[#060D25] border-[#1C2C5E] text-white" 
             : "bg-white border-neutral-250 text-[#1A1A1A]"
         }`} id="add-portfolio-box">
-          <h3 className={`text-base font-bold mb-4 border-b pb-2 ${isCyber ? "text-white border-[#152458]" : "text-[#1A1A1A] border-neutral-100"}`}>Новая работа в портфолио</h3>
+          <h3 className={`text-base font-bold mb-4 border-b pb-2 ${isCyber ? "text-white border-[#152458]" : "text-[#1A1A1A] border-neutral-100"}`}>
+            {editingProjectId ? "Редактировать работу" : "Новая работа в портфолио"}
+          </h3>
           
-          <form onSubmit={handleCreate} className="space-y-4 text-xs">
+          <form onSubmit={handleCreateOrUpdate} className="space-y-4 text-xs">
             {errorMsg && (
               <div className="p-3 bg-red-50 border border-red-200 text-red-700 rounded-xl flex items-center gap-2">
                 <AlertCircle size={15} className="text-red-600" />
@@ -217,7 +248,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
             <div className="flex justify-end gap-3 pt-3">
               <button
                 type="button"
-                onClick={() => setShowAddForm(false)}
+                onClick={clearForm}
                 className={`px-4 py-2 border rounded-xl transition cursor-pointer text-xs ${
                   isCyber 
                     ? "border-[#1E2E6E] text-slate-300 hover:bg-[#1E2E6E]/30" 
@@ -238,8 +269,10 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                 {isSubmitting ? (
                   <>
                     <Loader2 size={13} className="animate-spin" />
-                    Публикация...
+                    Сохранение...
                   </>
+                ) : editingProjectId ? (
+                  "Сохранить изменения"
                 ) : (
                   "Опубликовать кейс"
                 )}
@@ -340,14 +373,23 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                 )}
 
                 {user && user.role === "admin" && (
-                  <button
-                    id={`btn-delete-portfolio-${project.id}`}
-                    onClick={() => onDeleteProject(project.id)}
-                    className={`p-2 rounded-xl transition cursor-pointer border ${isCyber ? "bg-[#081230] text-slate-400 hover:text-red-400 border-[#152862] hover:bg-red-950/20" : "p-2 text-neutral-450 hover:text-red-500 bg-neutral-50 hover:bg-red-50 border border-neutral-150"}`}
-                    title="Удалить работу"
-                  >
-                    <Trash2 size={13} />
-                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handleOpenEdit(project)}
+                      className={`p-2 rounded-xl transition cursor-pointer border ${isCyber ? "bg-[#081230] text-slate-400 hover:text-sky-400 border-[#152862] hover:bg-sky-900/20" : "p-2 text-neutral-450 hover:text-sky-500 bg-neutral-50 hover:bg-sky-50 border border-neutral-150"}`}
+                      title="Редактировать работу"
+                    >
+                      <Edit size={13} />
+                    </button>
+                    <button
+                      id={`btn-delete-portfolio-${project.id}`}
+                      onClick={() => onDeleteProject(project.id)}
+                      className={`p-2 rounded-xl transition cursor-pointer border ${isCyber ? "bg-[#081230] text-slate-400 hover:text-red-400 border-[#152862] hover:bg-red-950/20" : "p-2 text-neutral-450 hover:text-red-500 bg-neutral-50 hover:bg-red-50 border border-neutral-150"}`}
+                      title="Удалить работу"
+                    >
+                      <Trash2 size={13} />
+                    </button>
+                  </div>
                 )}
               </div>
             </motion.div>

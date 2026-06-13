@@ -2,7 +2,7 @@ import React, { useState, useEffect } from "react";
 import { Order, Service, PortfolioProject, User } from "../types";
 import { 
   RefreshCw, Edit3, Trash2, Plus, CheckCircle, Database, Radio,
-  Send, ShieldCheck, Key, Copy, Check, Users, CreditCard, Bell, Sparkles, FileText, ChevronDown
+  Send, ShieldCheck, Key, Copy, Check, Users, CreditCard, Bell, Sparkles, FileText, ChevronDown, Settings, Download, Upload
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import InvoiceModal from "./InvoiceModal";
@@ -12,7 +12,7 @@ interface AdminPanelProps {
   orders: Order[];
   services: Service[];
   portfolioProjects: PortfolioProject[];
-  onUpdateOrderStatus: (id: number, details: { status: Order["status"]; progress: number; custom_report?: string; price?: number; billing_status?: Order["billing_status"] }) => Promise<void>;
+  onUpdateOrderStatus: (id: number, details: { status: Order["status"]; progress: number; custom_report?: string; price?: number; billing_status?: Order["billing_status"], requires_payment_approval?: number, is_payment_approved?: number }) => Promise<void>;
   onAddService: (newService: Omit<Service, "id">) => Promise<void>;
   onEditService: (id: number, updatedService: Omit<Service, "id">) => Promise<void>;
   onDeleteService: (id: number) => Promise<void>;
@@ -80,12 +80,15 @@ export default function AdminPanel({
   const [editReport, setEditReport] = useState<string>("");
   const [editPrice, setEditPrice] = useState<number>(0);
   const [editBillingStatus, setEditBillingStatus] = useState<Order["billing_status"]>("unpaid");
+  const [editRequiresApproval, setEditRequiresApproval] = useState<boolean>(false);
+  const [editIsApproved, setEditIsApproved] = useState<boolean>(false);
   const [isUpdatingOrder, setIsUpdatingOrder] = useState<boolean>(false);
 
   // New Service inputs state
   const [newServiceName, setNewServiceName] = useState<string>("");
   const [newServiceDesc, setNewServiceDesc] = useState<string>("");
   const [newServicePrice, setNewServicePrice] = useState<number>(10000);
+  const [newServicePriceType, setNewServicePriceType] = useState<"price" | "budget">("budget");
   const [newServiceCat, setNewServiceCat] = useState<string>("Разработка");
   const [newServiceDays, setNewServiceDays] = useState<number>(7);
   const [showAddServiceForm, setShowAddServiceForm] = useState<boolean>(false);
@@ -94,6 +97,7 @@ export default function AdminPanel({
   const [editServiceName, setEditServiceName] = useState<string>("");
   const [editServiceDesc, setEditServiceDesc] = useState<string>("");
   const [editServicePrice, setEditServicePrice] = useState<number>(10000);
+  const [editServicePriceType, setEditServicePriceType] = useState<"price" | "budget">("budget");
   const [editServiceCat, setEditServiceCat] = useState<string>("Разработка");
   const [editServiceDays, setEditServiceDays] = useState<number>(7);
 
@@ -216,6 +220,65 @@ export default function AdminPanel({
     navigator.clipboard.writeText(passwordToCopy);
     setCopiedSuccess(true);
     setTimeout(() => setCopiedSuccess(false), 2000);
+  };
+
+  const handleExportData = async () => {
+    try {
+      const res = await fetch("/api/admin/export", {
+        headers: { "x-auth-token": token || "" }
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `cryteam-export-${new Date().toISOString().split("T")[0]}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      } else {
+        alert("Ошибка экспорта");
+      }
+    } catch (e) {
+      alert("Сетевая ошибка при экспорте");
+    }
+  };
+
+  const handleImportData = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const payload = JSON.parse(text);
+      if (!payload.settings && !payload.users) {
+        alert("Неверный формат файла.");
+        return;
+      }
+
+      if (window.confirm("Вы уверены, что хотите импортировать данные? Это может перезаписать текущие настройки.")) {
+        const res = await fetch("/api/admin/import", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-auth-token": token || ""
+          },
+          body: JSON.stringify(payload)
+        });
+        
+        if (res.ok) {
+          alert("Данные успешно импортированы! Страница будет перезагружена.");
+          window.location.reload();
+        } else {
+          alert("Ошибка при импорте");
+        }
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Ошибка чтения или импорта файла.");
+    }
   };
 
   const handleCreateAccount = async (e: React.FormEvent) => {
@@ -356,6 +419,8 @@ export default function AdminPanel({
     setEditReport(order.automated_report || "");
     setEditPrice(order.price);
     setEditBillingStatus(order.billing_status);
+    setEditRequiresApproval(order.requires_payment_approval === 1);
+    setEditIsApproved(order.is_payment_approved === 1);
   };
 
   const submitOrderUpdate = async (e: React.FormEvent) => {
@@ -369,7 +434,9 @@ export default function AdminPanel({
         progress: Number(editProgress),
         custom_report: editReport,
         price: Number(editPrice),
-        billing_status: editBillingStatus
+        billing_status: editBillingStatus,
+        requires_payment_approval: editRequiresApproval ? 1 : 0,
+        is_payment_approved: editIsApproved ? 1 : 0
       });
       setSelectedOrderId(null);
     } catch (err) {
@@ -392,6 +459,7 @@ export default function AdminPanel({
         name: newServiceName,
         description: newServiceDesc,
         price: Number(newServicePrice),
+        price_type: newServicePriceType,
         category: newServiceCat,
         delivery_days: Number(newServiceDays)
       });
@@ -414,6 +482,7 @@ export default function AdminPanel({
         name: editServiceName,
         description: editServiceDesc,
         price: Number(editServicePrice),
+        price_type: editServicePriceType,
         category: editServiceCat,
         delivery_days: Number(editServiceDays)
       });
@@ -428,6 +497,7 @@ export default function AdminPanel({
     setEditServiceName(service.name);
     setEditServiceDesc(service.description);
     setEditServicePrice(service.price);
+    setEditServicePriceType(service.price_type || "budget");
     setEditServiceCat(service.category);
     setEditServiceDays(service.delivery_days);
   };
@@ -543,7 +613,7 @@ export default function AdminPanel({
                 : "border-transparent text-neutral-400 hover:text-[#1A1A1A]"
           }`}
         >
-          <Database size={13} /> Инфраструктура
+          <Database size={13} /> Инфраструктура и Настройки
         </button>
       </div>
 
@@ -727,6 +797,28 @@ export default function AdminPanel({
                       <option value="unpaid">Не оплачено</option>
                       <option value="paid">Оплачено (Вручную)</option>
                     </select>
+
+                    <label className="flex items-center gap-2 text-xs mb-2 cursor-pointer mt-4">
+                      <input 
+                        type="checkbox" 
+                        checked={editRequiresApproval} 
+                        onChange={(e) => setEditRequiresApproval(e.target.checked)}
+                        className="rounded"
+                      />
+                      <span className={isCyber ? "text-slate-300" : "text-neutral-700"}>Блокировка онлайн-оплаты</span>
+                    </label>
+
+                    {editRequiresApproval && (
+                       <label className="flex items-center gap-2 text-xs text-amber-500 cursor-pointer mt-2">
+                         <input 
+                           type="checkbox" 
+                           checked={editIsApproved} 
+                           onChange={(e) => setEditIsApproved(e.target.checked)}
+                           className="rounded text-amber-500 focus:ring-amber-500"
+                         />
+                         <span>Разрешить проведение оплаты</span>
+                       </label>
+                    )}
                   </div>
                   <div>
                     <label className="block text-xs uppercase tracking-wider text-neutral-400 mb-1 font-mono">Прогресс (%):</label>
@@ -832,7 +924,21 @@ export default function AdminPanel({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                  <div>
+                    <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Тип цены:</label>
+                    <select
+                      value={newServicePriceType}
+                      onChange={(e) => setNewServicePriceType(e.target.value as "price" | "budget")}
+                      className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
+                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+                      }`}
+                    >
+                      <option value="price">Цена</option>
+                      <option value="budget">Приблизительный бюджет</option>
+                    </select>
+                  </div>
+                  
                   <div>
                     <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Цена (в рублях):</label>
                     <input
@@ -940,12 +1046,22 @@ export default function AdminPanel({
 
                     <td className="p-4 font-mono font-bold text-white">
                       {editingServiceId === service.id ? (
-                        <input
-                          type="number"
-                          value={editServicePrice}
-                          onChange={(e) => setEditServicePrice(Number(e.target.value))}
-                          className="bg-slate-900 text-white border border-slate-850 p-1 rounded w-24"
-                        />
+                        <div className="space-y-2">
+                          <select
+                            value={editServicePriceType}
+                            onChange={(e) => setEditServicePriceType(e.target.value as "price" | "budget")}
+                            className="bg-slate-900 text-white border border-slate-850 p-1 rounded font-sans w-full text-xs"
+                          >
+                            <option value="price">Цена</option>
+                            <option value="budget">Бюджет</option>
+                          </select>
+                          <input
+                            type="number"
+                            value={editServicePrice}
+                            onChange={(e) => setEditServicePrice(Number(e.target.value))}
+                            className="bg-slate-900 text-white border border-slate-850 p-1 rounded w-full"
+                          />
+                        </div>
                       ) : (
                         <span>{service.price.toLocaleString("ru-RU")} ₽</span>
                       )}
@@ -1517,6 +1633,28 @@ export default function AdminPanel({
                     />
                   </div>
                 </div>
+                <div>
+                  <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Заголовок блока Инфраструктуры:</label>
+                  <input
+                    type="text"
+                    value={settings.studio_infrastructure_title || ""}
+                    onChange={(e) => setSettings({ ...settings, studio_infrastructure_title: e.target.value })}
+                    className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
+                      isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Описание блока Инфраструктуры:</label>
+                  <textarea
+                    value={settings.studio_infrastructure_desc || ""}
+                    rows={3}
+                    onChange={(e) => setSettings({ ...settings, studio_infrastructure_desc: e.target.value })}
+                    className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
+                      isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                    }`}
+                  />
+                </div>
               </div>
             </div>
 
@@ -1601,7 +1739,33 @@ export default function AdminPanel({
             </div>
           </div>
 
-          <div className="flex justify-end pt-4">
+          <div className="flex justify-between items-center pt-4 border-t border-sky-500/10 mt-6">
+            <div className="flex gap-4">
+              <button
+                type="button"
+                onClick={handleExportData}
+                className={`px-6 py-3 rounded-2xl font-bold flex items-center gap-2 text-sm transition select-none ${
+                  isCyber ? "bg-[#060D25] border border-sky-900 text-sky-400 hover:bg-sky-900/30" : "bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50"
+                }`}
+              >
+                <Download size={16} /> Экспорт всех данных
+              </button>
+              
+              <label 
+                className={`px-6 py-3 rounded-2xl font-bold flex items-center gap-2 text-sm transition cursor-pointer select-none ${
+                  isCyber ? "bg-[#060D25] border border-sky-900 text-sky-400 hover:bg-sky-900/30" : "bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50"
+                }`}
+              >
+                <Upload size={16} /> Импорт данных (JSON)
+                <input 
+                  type="file" 
+                  accept=".json" 
+                  className="hidden" 
+                  onChange={handleImportData} 
+                />
+              </label>
+            </div>
+            
             <button
                onClick={() => saveAllSettings(settings)}
                disabled={savingSettings}

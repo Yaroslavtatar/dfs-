@@ -378,18 +378,25 @@ export default function Dashboard({
                     <p className="text-xs text-neutral-400 sm:max-w-md">
                       Для запуска проектирования, выделения серверного пространства и начала разработки, пожалуйста, проведите плату услуги через наш защищенный шлюз.
                     </p>
-                    <button
-                      id={`pay-order-btn-${order.id}`}
-                      onClick={() => setPayingOrderId(order.id)}
-                      className={`w-full sm:w-auto px-5 py-2.5 font-bold rounded-xl text-xs transition duration-200 cursor-pointer flex items-center justify-center gap-1.5 ${
-                        isCyber 
-                          ? "bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-500 hover:to-blue-600 text-white shadow-[0_0_15px_rgba(56,189,248,0.3)] border border-sky-500/20" 
-                          : "bg-[#1A1A1A] hover:bg-[#2A2A2A] text-white"
-                      }`}
-                    >
-                      <CreditCard size={13} />
-                      Оплатить через защищенный шлюз
-                    </button>
+                    
+                    {order.requires_payment_approval === 1 && order.is_payment_approved !== 1 ? (
+                      <div className={`px-4 py-2 border rounded-xl text-[10px] sm:text-xs font-mono uppercase tracking-wider ${isCyber ? "bg-amber-950/30 text-amber-500 border-amber-900/50" : "bg-amber-50 text-amber-700 border-amber-200"}`}>
+                        Ожидается разрешение администратора на оплату
+                      </div>
+                    ) : (
+                      <button
+                        id={`pay-order-btn-${order.id}`}
+                        onClick={() => setPayingOrderId(order.id)}
+                        className={`w-full sm:w-auto px-5 py-2.5 font-bold rounded-xl text-xs transition duration-200 cursor-pointer flex items-center justify-center gap-1.5 ${
+                          isCyber 
+                            ? "bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-500 hover:to-blue-600 text-white shadow-[0_0_15px_rgba(56,189,248,0.3)] border border-sky-500/20" 
+                            : "bg-[#1A1A1A] hover:bg-[#2A2A2A] text-white"
+                        }`}
+                      >
+                        <CreditCard size={13} />
+                        Оплатить через защищенный шлюз
+                      </button>
+                    )}
                   </div>
                 )}
               </div>
