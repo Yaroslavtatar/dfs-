@@ -1,0 +1,45 @@
+name: Lighthouse
+
+# Тяжёлая проверка — раз в неделю и вручную, а не на каждый PR
+on:
+  schedule:
+    - cron: "0 5 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: ["index.html", "src/**", "robots.txt", "sitemap.xml", "vite.config.ts"]
+
+concurrency:
+  group: lighthouse-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lighthouse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Запуск сервера
+        run: |
+          NODE_ENV=production node dist/server.cjs > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs localhost:3000/api/info >/dev/null && break; sleep 1; done
+      - name: Lighthouse CI
+        # Пороги мягкие (warn), чтобы не краснеть сразу; ужесточить после правок SEO
+        run: |
+          npx --yes @lhci/cli@0.14.0 autorun \
+            --collect.url=http://localhost:3000/ \
+            --collect.numberOfRuns=1 \
+            --collect.settings.chromeFlags="--no-sandbox --headless=new" \
+            --assert.assertions.categories:seo=warn \
+            --assert.assertions.categories:accessibility=warn \
+            --assert.assertions.categories:performance=warn \
+            --assert.assertions.categories:best-practices=warn \
+            --upload.target=temporary-public-storage
