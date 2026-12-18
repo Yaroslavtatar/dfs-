@@ -1198,10 +1198,13 @@ app.put("/api/orders/:id/status", authenticateUser, requireAdmin, (req, res) => 
 
     // Notify user
     const statusTextMap: Record<string, string> = {
-      pending: "На согласование",
+      pending: "На согласовании",
+      accepted: "Принят в работу",
       in_progress: "В разработке",
-      accepted: "Принят",
-      delivered: "Передан клиенту"
+      testing: "Тестирование",
+      completed: "Завершён",
+      delivered: "Передан клиенту",
+      cancelled: "Отменён"
     };
 
     db.prepare("INSERT INTO notifications (user_email, title, message) VALUES (?, ?, ?)")
