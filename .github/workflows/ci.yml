@@ -1,51 +1,73 @@
-name: CI/CD Pipeline
+name: CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   pull_request:
-    branches: [ main, master ]
+    branches: [main, master]
+  workflow_dispatch:
+
+# Новый пуш в ту же ветку отменяет предыдущий запуск (экономит минуты Actions)
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
 
 jobs:
   test-and-build:
     runs-on: ubuntu-latest
-
+    timeout-minutes: 15
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: '20'
-          cache: 'npm'
+          node-version: 20
+          cache: npm
 
-      - name: Install Dependencies
-        run: npm install
+      - name: Install (npm ci — по lock-файлу)
+        run: npm ci
 
-      - name: Lint Code
+      - name: Typecheck (lint)
         run: npm run lint
 
-      - name: Build Application
+      - name: Build
         run: npm run build
+
+      - name: Smoke test (сервер поднимается и отвечает)
+        run: |
+          NODE_ENV=production node dist/server.cjs > server.log 2>&1 &
+          for i in $(seq 1 30); do curl -fs localhost:3000/api/info >/dev/null && break; sleep 1; done
+          curl -fs localhost:3000/api/info
+          curl -fs localhost:3000/api/services | head -c 300
+          curl -fs localhost:3000/ | grep -q '<div id="root">'
+          # защищённые маршруты обязаны отвечать 401 без токена
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3000/api/orders)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:3000/api/admin/users)" = "401"
+
+      - name: SEO-проверка (не блокирует, пока не закрыты пункты P0 из docs/SEO_AUDIT.md)
+        continue-on-error: true
+        run: node scripts/seo-check.mjs http://localhost:3000 # сервер из smoke-шага ещё запущен
+
+      - name: Лог сервера при падении
+        if: failure()
+        run: cat server.log || true
 
   docker-build:
     needs: test-and-build
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
-
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build Docker Image
-        uses: docker/build-push-action@v5
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build Docker image (без push)
+        uses: docker/build-push-action@v6
         with:
           context: .
-          push: false # Set to true and add login steps for real deployment
-          tags: user/app-name:latest
+          push: false
+          tags: cryteam-dfs:ci
           cache-from: type=gha
           cache-to: type=gha,mode=max
