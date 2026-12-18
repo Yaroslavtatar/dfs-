@@ -630,10 +630,13 @@ export default function AdminPanel({
               }`}
             >
               <option value="all">Все клиенты</option>
-              <option value="pending">На согласование</option>
+              <option value="pending">На согласовании</option>
+              <option value="accepted">Принят в работу</option>
               <option value="in_progress">В разработке</option>
-              <option value="accepted">Принят</option>
+              <option value="testing">Тестирование</option>
+              <option value="completed">Завершён</option>
               <option value="delivered">Передан клиенту</option>
+              <option value="cancelled">Отменён</option>
             </select>
           </div>
 

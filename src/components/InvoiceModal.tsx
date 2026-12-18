@@ -1,146 +1,118 @@
 import React from "react";
-import { Order, User } from "../types";
-import { X, Printer, Download, ShieldCheck, Mail, Globe } from "lucide-react";
+import { Order } from "../types";
+import { X, Printer, Download, FileText } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import html2canvas from "html2canvas";
 import { jsPDF } from "jspdf";
+import { formatDate, formatRub, getInvoiceNumber, getInvoiceState } from "../lib/orderStatus";
 
 interface InvoiceModalProps {
   isOpen: boolean;
   onClose: () => void;
   clientEmail: string;
+  /** Имя заказчика. Необязательно: из админки передаётся только email. */
+  clientName?: string;
   clientOrders: Order[];
   theme?: "light" | "cyber";
 }
 
-export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrders, theme = "light" }: InvoiceModalProps) {
-  const isCyber = theme === "cyber";
-  const date = new Date().toLocaleDateString("ru-RU");
-  const invoiceNumber = `INV-${Math.floor(Math.random() * 90000) + 10000}`;
+/*
+ * Сам счёт — это документ, поэтому он всегда на белой «бумаге», в любой теме сайта.
+ * Цвета задаём inline-стилями в hex: так PDF и печать выглядят одинаково
+ * и не зависят от палитры Tailwind (html2canvas не понимает oklch).
+ */
+const INK = "#111827";
+const MUTED = "#6b7280";
+const LINE = "#e5e7eb";
+const SOFT = "#f9fafb";
+const GREEN = "#047857";
+const AMBER = "#b45309";
+
+export default function InvoiceModal({ isOpen, onClose, clientEmail, clientName, clientOrders, theme = "light" }: InvoiceModalProps) {
+  const dark = theme === "cyber";
   const invoiceRef = React.useRef<HTMLDivElement>(null);
   const [isGeneratingPdf, setIsGeneratingPdf] = React.useState(false);
-  
+
   const [studioInfo, setStudioInfo] = React.useState({
     name: "CRYTEAM",
-    address: "г. Москва, ул. Примерная, д. 1",
+    address: "",
     email: "info@cryteam.ru",
-    phone: "+7 (495) 000-00-00"
+    phone: ""
   });
 
   React.useEffect(() => {
-    const fetchSettings = async () => {
+    if (!isOpen) return;
+    let cancelled = false;
+    (async () => {
       try {
         const res = await fetch("/api/settings");
         const data = await res.json();
-        
+        if (cancelled) return;
         setStudioInfo({
           name: data.studio_name || "CRYTEAM",
-          address: data.studio_address || "г. Москва, ул. Примерная, д. 1",
+          address: data.studio_address || "",
           email: data.studio_email || "info@cryteam.ru",
-          phone: data.studio_phone || "+7 (495) 000-00-00"
+          phone: data.studio_phone || ""
         });
       } catch (e) {
         console.error("Error loading studio settings for invoice:", e);
       }
-    };
-
-    if (isOpen) {
-      fetchSettings();
-    }
+    })();
+    return () => { cancelled = true; };
   }, [isOpen]);
 
-  const totalAmount = clientOrders.reduce((sum, order) => sum + (order.price || 0), 0);
+  // Номер и дата берутся из заказа, поэтому не меняются при повторном открытии.
+  const isSingle = clientOrders.length === 1;
+  const lastOrder = clientOrders.reduce<Order | null>((acc, o) => (!acc || o.id > acc.id ? o : acc), null);
+  const invoiceNumber = lastOrder ? getInvoiceNumber(lastOrder.id) + (isSingle ? "" : `/${clientOrders.length}`) : "—";
+  const invoiceDate = formatDate(lastOrder?.created_at) !== "—" ? formatDate(lastOrder?.created_at) : new Date().toLocaleDateString("ru-RU");
+
+  const total = clientOrders.reduce((sum, o) => sum + (o.price || 0), 0);
+  const paidTotal = clientOrders.reduce((sum, o) => sum + (getInvoiceState(o) === "paid" ? (o.price || 0) : 0), 0);
+  const cancelledTotal = clientOrders.reduce((sum, o) => sum + (getInvoiceState(o) === "cancelled" ? (o.price || 0) : 0), 0);
+  const dueTotal = Math.max(0, total - paidTotal - cancelledTotal);
+  const allPaid = clientOrders.length > 0 && clientOrders.every(o => getInvoiceState(o) === "paid");
+  const allCancelled = clientOrders.length > 0 && clientOrders.every(o => getInvoiceState(o) === "cancelled");
+
+  const stamp = allPaid
+    ? { text: "ОПЛАЧЕН", color: GREEN }
+    : allCancelled
+      ? { text: "АННУЛИРОВАН", color: "#b91c1c" }
+      : { text: "ОЖИДАЕТ ОПЛАТЫ", color: AMBER };
+
+  const fileName = `Счет_${invoiceNumber.replace("/", "-")}.pdf`;
 
   const handlePrint = () => {
-    // Inject print style dynamics to ensure perfect centering, high-contrast black/white styling, and exact element margins
-    const style = document.createElement('style');
+    const style = document.createElement("style");
     style.innerHTML = `
       @media print {
-        /* Set base document background to white and remove all window decorations */
         html, body {
-          background-color: #ffffff !important;
-          background-image: none !important;
-          color: #111827 !important;
+          background: #ffffff !important;
           margin: 0 !important;
           padding: 0 !important;
           height: auto !important;
-          min-height: auto !important;
           overflow: visible !important;
           -webkit-print-color-adjust: exact !important;
           print-color-adjust: exact !important;
         }
-        
-        /* Hide all page content during print */
-        body * {
-          visibility: hidden !important;
-        }
-        
-        /* Show ONLY the invoice area and its contents */
-        #invoice-print-area, #invoice-print-area * {
-          visibility: visible !important;
-        }
-        
-        /* Position the print area perfectly at the top left of the page */
+        body * { visibility: hidden !important; }
+        #invoice-print-area, #invoice-print-area * { visibility: visible !important; }
         #invoice-print-area {
-          visibility: visible !important;
           position: absolute !important;
           top: 0 !important;
           left: 0 !important;
           right: 0 !important;
-          margin: 0 auto !important; /* Centering */
-          width: 170mm !important; /* Elegant fit on A4 */
+          width: 100% !important;
           max-width: 100% !important;
-          padding: 10mm !important;
-          box-shadow: none !important;
-          border: none !important;
-          background-color: #ffffff !important;
-          color: #111827 !important;
-          display: block !important;
-          min-height: auto !important;
-        }
-
-        /* Refine text colors and background styling for absolute pristine look on paper */
-        #invoice-print-area * {
-          color: #111827 !important;
-          background-color: transparent !important;
-          border-color: #e5e7eb !important;
+          max-height: none !important;
+          overflow: visible !important;
+          margin: 0 !important;
           box-shadow: none !important;
         }
-
-        /* Specific text sky colors styling */
-        #invoice-print-area .text-sky-500,
-        #invoice-print-area .text-sky-400 {
-          color: #0284c7 !important;
-        }
-
-        /* High-contrast colors for statuses */
-        #invoice-print-area .text-emerald-500, 
-        #invoice-print-area .text-emerald-700 {
-          color: #047857 !important;
-        }
-
-        #invoice-print-area .text-amber-500,
-        #invoice-print-area .text-amber-700 {
-          color: #b45309 !important;
-        }
-
-        /* Highlights total tag on paper with solid sky-blue */
-        #invoice-print-area .bg-sky-500,
-        #invoice-print-area .bg-sky-500 * {
-          background-color: #0284c7 !important;
-          color: #ffffff !important;
-        }
-
-        /* Define standard portrait dimension pages */
-        @page {
-          size: A4 portrait;
-          margin: 15mm 15mm 15mm 15mm;
-        }
+        @page { size: A4 portrait; margin: 14mm; }
       }
     `;
     document.head.appendChild(style);
-    
-    // Slight timeout ensures styles are correctly bounded before invoking system dialog
     setTimeout(() => {
       window.print();
       document.head.removeChild(style);
@@ -150,219 +122,239 @@ export default function InvoiceModal({ isOpen, onClose, clientEmail, clientOrder
   const handleDownloadPDF = async () => {
     if (!invoiceRef.current) return;
     setIsGeneratingPdf(true);
-    
-    const element = invoiceRef.current;
-    
-    // Save original styles to restore them perfectly after rendering
-    const originalMaxHeight = element.style.maxHeight;
-    const originalOverflowY = element.style.overflowY;
-    const originalWidth = element.style.width;
-    const originalMaxWidth = element.style.maxWidth;
 
-    // Remove heights or scrolling, and force a unified desktop aspect ratio for clean output on both mobile & desktop
+    const element = invoiceRef.current;
+    const original = {
+      maxHeight: element.style.maxHeight,
+      overflowY: element.style.overflowY,
+      width: element.style.width,
+      maxWidth: element.style.maxWidth,
+    };
+
+    // Снимаем ограничение по высоте и фиксируем ширину, чтобы PDF с телефона и с компьютера выглядел одинаково.
     element.style.maxHeight = "none";
     element.style.overflowY = "visible";
-    element.style.width = "850px";
-    element.style.maxWidth = "850px";
+    element.style.width = "820px";
+    element.style.maxWidth = "820px";
 
     try {
       const canvas = await html2canvas(element, {
-        scale: 3, // High quality factor for pristine text resolution
+        scale: 3,
         useCORS: true,
-        backgroundColor: isCyber ? "#060D25" : "#ffffff",
+        backgroundColor: "#ffffff",
         scrollX: 0,
-        scrollY: -window.scrollY, // fixes any vertical offset displacements
+        scrollY: -window.scrollY,
         onclone: (clonedDoc) => {
-          // Replace unsupported OKLCH colors with safe standard colors
+          // html2canvas не умеет читать oklch() из палитры Tailwind; в документе они не используются, но парсер не должен спотыкаться.
           const styles = clonedDoc.getElementsByTagName("style");
           for (let i = 0; i < styles.length; i++) {
-            const styleEl = styles[i];
-            if (styleEl.textContent) {
-              styleEl.textContent = styleEl.textContent.replace(/oklch\([^)]+\)/g, (match) => {
-                if (match.includes("/")) {
-                  return "rgba(14, 165, 233, 0.15)";
-                }
-                return "#0ea5e9";
-              });
+            const el = styles[i];
+            if (el.textContent) {
+              el.textContent = el.textContent.replace(/oklch\([^)]+\)/g, "#6b7280");
             }
           }
         }
       });
 
       const imgData = canvas.toDataURL("image/png", 1.0);
-      const pdf = new jsPDF({
-        orientation: "portrait",
-        unit: "mm",
-        format: "a4"
-      });
+      const pdf = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
 
-      const pdfWidth = pdf.internal.pageSize.getWidth(); // 210mm
-      const pdfHeight = pdf.internal.pageSize.getHeight(); // 297mm
-      
-      const imgWidth = pdfWidth - 20; // leaves elegant 10mm left and right margins
-      const imgHeight = (canvas.height * imgWidth) / canvas.width;
-      
-      const marginX = 10;
-      let marginY = 10;
-      
-      // Center vertically if the content fits comfortably within a single A4 page
-      if (imgHeight < pdfHeight - 20) {
-        marginY = (pdfHeight - imgHeight) / 2;
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+      const margin = 10;
+
+      // Вписываем документ в одну страницу A4: по ширине, а если слишком длинный — по высоте.
+      let imgW = pageW - margin * 2;
+      let imgH = (canvas.height * imgW) / canvas.width;
+      const maxH = pageH - margin * 2;
+      if (imgH > maxH) {
+        imgW = (canvas.width * maxH) / canvas.height;
+        imgH = maxH;
       }
+      const x = (pageW - imgW) / 2;
 
-      pdf.addImage(imgData, "PNG", marginX, marginY, imgWidth, imgHeight);
-      pdf.save(`Счет-на-оплату_${invoiceNumber}.pdf`);
+      pdf.addImage(imgData, "PNG", x, margin, imgW, imgH);
+      pdf.save(fileName);
     } catch (e) {
       console.error("Error generating PDF:", e);
+      alert("Не удалось создать PDF. Попробуйте кнопку «Печать» и выберите «Сохранить как PDF».");
     } finally {
-      // Restore view properties untouched
-      element.style.maxHeight = originalMaxHeight;
-      element.style.overflowY = originalOverflowY;
-      element.style.width = originalWidth;
-      element.style.maxWidth = originalMaxWidth;
+      element.style.maxHeight = original.maxHeight;
+      element.style.overflowY = original.overflowY;
+      element.style.width = original.width;
+      element.style.maxWidth = original.maxWidth;
       setIsGeneratingPdf(false);
     }
   };
 
+  const chrome = dark
+    ? { bg: "bg-[#17181c] border-[#25262c]", bar: "bg-[#1e1f25] border-[#25262c]", title: "text-neutral-100", btn: "bg-[#25262c] text-neutral-200 hover:bg-[#2f3139]" }
+    : { bg: "bg-white border-neutral-200", bar: "bg-neutral-50 border-neutral-200", title: "text-neutral-900", btn: "bg-neutral-100 text-neutral-700 hover:bg-neutral-200" };
+
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm overflow-y-auto">
+        <div
+          className="fixed inset-0 z-[110] flex items-start sm:items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm overflow-y-auto"
+          onClick={onClose}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Счёт ${invoiceNumber}`}
+        >
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
+            initial={{ opacity: 0, scale: 0.97, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            className={`w-full max-w-4xl rounded-2xl overflow-hidden shadow-2xl flex flex-col ${
-              isCyber ? "bg-[#091129] border border-[#1C2C5E]" : "bg-white"
-            } print:bg-white print:border-none print:shadow-none print:w-full print:max-w-full`}
+            exit={{ opacity: 0, scale: 0.97, y: 16 }}
+            className={`w-full max-w-3xl rounded-lg overflow-hidden shadow-2xl flex flex-col border ${chrome.bg} print:border-none print:shadow-none print:max-w-full`}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header / Actions */}
-            <div className={`p-4 flex justify-between items-center border-b print:hidden ${
-              isCyber ? "border-[#1C2C5E] bg-[#0A1A3A]" : "bg-neutral-50 border-neutral-200"
-            }`}>
-              <div className="flex items-center gap-2">
-                <ShieldCheck size={18} className="text-sky-400" />
-                <span className={`text-xs font-bold uppercase tracking-widest ${isCyber ? "text-white" : "text-neutral-900"}`}>
-                  Электронный счет на оплату
-                </span>
+            {/* Панель действий (в печать не попадает) */}
+            <div className={`px-4 py-3 flex flex-wrap justify-between items-center gap-2 border-b print:hidden ${chrome.bar}`}>
+              <div className="flex items-center gap-2 min-w-0">
+                <FileText size={16} className={dark ? "text-sky-400" : "text-neutral-500"} />
+                <span className={`text-sm font-bold truncate ${chrome.title}`}>Счёт {invoiceNumber}</span>
               </div>
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2">
                 <button
                   onClick={handleDownloadPDF}
                   disabled={isGeneratingPdf}
-                  className={`px-4 py-2 rounded-lg transition hover:bg-sky-500 hover:text-white flex items-center gap-2 text-xs font-bold disabled:opacity-50 ${
-                    isCyber ? "text-slate-400 bg-slate-900" : "text-neutral-500 bg-neutral-100"
-                  }`}
+                  className={`px-3 py-2 rounded-md transition flex items-center gap-2 text-xs font-bold disabled:opacity-50 cursor-pointer ${dark ? "bg-sky-600 text-white hover:bg-sky-500" : "bg-neutral-900 text-white hover:bg-neutral-700"}`}
                 >
-                  <Download size={16} /> {isGeneratingPdf ? "Генерация..." : "Скачать цветной PDF"}
+                  <Download size={14} /> {isGeneratingPdf ? "Создаём…" : "Скачать PDF"}
                 </button>
                 <button
                   onClick={handlePrint}
-                  className={`px-4 py-2 rounded-lg transition hover:bg-emerald-500 hover:text-white flex items-center gap-2 text-xs font-bold ${
-                    isCyber ? "text-slate-400 bg-slate-900" : "text-neutral-500 bg-neutral-100"
-                  }`}
+                  className={`px-3 py-2 rounded-md transition flex items-center gap-2 text-xs font-bold cursor-pointer ${chrome.btn}`}
                 >
-                  <Printer size={16} /> Ч/Б Печать
+                  <Printer size={14} /> Печать
                 </button>
                 <button
                   onClick={onClose}
-                  className={`p-2 rounded-lg transition hover:bg-red-500 hover:text-white ${
-                    isCyber ? "text-slate-400 bg-slate-900" : "text-neutral-500 bg-neutral-100"
-                  }`}
+                  aria-label="Закрыть"
+                  className={`p-2 rounded-md transition cursor-pointer ${chrome.btn}`}
                 >
-                  <X size={18} />
+                  <X size={16} />
                 </button>
               </div>
             </div>
 
-            {/* Document Content */}
-            <div 
-              id="invoice-print-area"
-              ref={invoiceRef}
-              className={`p-8 sm:p-12 overflow-y-auto max-h-[80vh] print:max-h-none print:overflow-visible print:p-8 print:m-0 print:bg-white print:text-black ${
-                isCyber ? "bg-[#060D25] text-slate-300" : "bg-white text-neutral-900"
-              }`}
-            >
-              <div className="flex flex-col sm:flex-row justify-between items-start gap-8 mb-8 border-b pb-8 border-sky-500/10 print:border-neutral-300">
-                <div>
-                  <h1 className={`text-4xl font-black tracking-tighter mb-2 print-force-black ${isCyber ? "text-white" : "text-neutral-900"}`}>
-                    {studioInfo.name.split(' ')[0]}<span className="text-sky-500 print:text-sky-600">{studioInfo.name.split(' ').slice(1).join(' ') || ""}</span>
-                  </h1>
-                  <div className="text-xs space-y-1 opacity-80 leading-relaxed print-force-black">
-                    <p>{studioInfo.address}</p>
-                    <p>{studioInfo.email} • {studioInfo.phone}</p>
+            {/* Документ */}
+            <div className={`overflow-y-auto max-h-[80vh] print:max-h-none print:overflow-visible ${dark ? "bg-[#0f1013] p-3 sm:p-6" : "bg-neutral-100 p-3 sm:p-6"} print:bg-white print:p-0`}>
+              <div
+                id="invoice-print-area"
+                ref={invoiceRef}
+                className="mx-auto w-full p-6 sm:p-10 font-sans"
+                style={{ background: "#ffffff", color: INK, maxWidth: 820, border: `1px solid ${LINE}`, borderRadius: 6 }}
+              >
+                {/* Шапка: исполнитель и номер */}
+                <div className="flex flex-col sm:flex-row justify-between gap-6 pb-6" style={{ borderBottom: `2px solid ${INK}` }}>
+                  <div>
+                    <p className="text-2xl font-black tracking-tight" style={{ color: INK }}>{studioInfo.name}</p>
+                    <div className="text-xs mt-2 leading-relaxed" style={{ color: MUTED }}>
+                      {studioInfo.address && <p>{studioInfo.address}</p>}
+                      <p>{[studioInfo.email, studioInfo.phone].filter(Boolean).join(" · ")}</p>
+                    </div>
                   </div>
-                </div>
-                <div className="text-right sm:text-right w-full sm:w-auto">
-                  <h2 className="text-sm font-bold uppercase tracking-widest opacity-60 print-force-black">Счет на оплату</h2>
-                  <p className={`text-2xl font-bold mt-1 print-force-black ${isCyber ? "text-sky-400" : "text-neutral-900"}`}>№ {invoiceNumber}</p>
-                  <p className="text-sm opacity-80 mt-1 print-force-black">от {date}</p>
-                </div>
-              </div>
-
-              <div className="mb-8">
-                <h3 className="text-xs uppercase font-bold text-sky-500 print:text-sky-600 mb-3 tracking-widest">Покупатель</h3>
-                <div className={`rounded-xl p-5 border print:border-neutral-300 print:bg-neutral-50 ${
-                  isCyber ? "bg-[#04091C]/50 border-sky-900/30" : "bg-neutral-50 border-neutral-100"
-                }`}>
-                  <p className={`text-sm font-bold print-force-black ${isCyber ? "text-white" : "text-neutral-900"}`}>{clientEmail}</p>
-                </div>
-              </div>
-
-              {/* Items Table */}
-              <div className="mb-12">
-                <div className={`overflow-hidden rounded-xl border print:border-neutral-300 print:bg-white ${
-                  isCyber ? "border-sky-900/30 bg-[#04091C]/30" : "border-neutral-100 bg-white"
-                }`}>
-                  <table className="w-full text-left font-sans print-force-black">
-                    <thead>
-                      <tr className={`text-xs uppercase font-bold tracking-widest border-b print:border-neutral-300 print:text-neutral-800 ${
-                        isCyber ? "bg-sky-900/20 text-sky-400 border-sky-900/30" : "bg-neutral-50 text-neutral-400 border-neutral-100"
-                      }`}>
-                        <th className="py-4 px-6">Описание услуги</th>
-                        <th className="py-4 px-6">Статус</th>
-                        <th className="py-4 px-6 text-right">Сумма (₽)</th>
-                      </tr>
-                    </thead>
-                    <tbody className={`text-sm divide-y print:divide-neutral-300 ${isCyber ? "divide-sky-900/20" : "divide-neutral-100"}`}>
-                      {clientOrders.map((order) => (
-                        <tr key={order.id} className={isCyber ? "hover:bg-sky-500/5 print:bg-white" : "hover:bg-neutral-50 print:bg-white"}>
-                          <td className="py-5 px-6">
-                             <div className="flex items-center gap-3">
-                               <div>
-                                 <p className={`font-bold print-force-black ${isCyber ? "text-white" : "text-neutral-900"}`}>{order.service_name}</p>
-                                 <p className="text-[10px] opacity-60 mt-0.5 print-force-black">Заказ № {order.id}</p>
-                               </div>
-                             </div>
-                          </td>
-                          <td className={`py-5 px-6 text-xs uppercase font-bold tracking-tight print-force-black ${
-                            order.billing_status === "paid" ? "text-emerald-500 print:text-emerald-700" : "text-amber-500 print:text-amber-700"
-                          }`}>
-                             {order.billing_status === "paid" ? "Оплачен" : "Ожидает оплаты"}
-                          </td>
-                          <td className={`py-5 px-6 text-right font-bold print-force-black ${isCyber ? "text-white" : "text-neutral-900"}`}>
-                             {(order.price || 0).toLocaleString("ru-RU")}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="flex justify-end mt-6">
-                  <div className="flex items-baseline gap-6 py-4 px-8 rounded-xl bg-sky-500 text-white shadow-lg shadow-sky-500/20 print:bg-sky-600 print-force-black">
-                    <span className="text-xs font-bold uppercase tracking-wider opacity-90 print-force-black">Итого к оплате</span>
-                    <span className="text-3xl font-black tracking-tighter print-force-black">
-                      {totalAmount.toLocaleString("ru-RU")}
-                      <span className="text-sm ml-1 opacity-90">₽</span>
+                  <div className="sm:text-right">
+                    <p className="text-xs font-semibold uppercase tracking-widest" style={{ color: MUTED }}>
+                      {isSingle ? "Счёт на оплату" : "Сводный счёт"}
+                    </p>
+                    <p className="text-2xl font-bold mt-1" style={{ color: INK }}>№ {invoiceNumber}</p>
+                    <p className="text-sm mt-1" style={{ color: MUTED }}>от {invoiceDate}</p>
+                    <span
+                      className="inline-block mt-3 px-3 py-1 text-[11px] font-bold tracking-widest"
+                      style={{ color: stamp.color, border: `2px solid ${stamp.color}`, borderRadius: 4 }}
+                    >
+                      {stamp.text}
                     </span>
                   </div>
                 </div>
-              </div>
 
-              <div className="flex flex-col sm:flex-row justify-between items-center gap-4 pt-8 border-t border-sky-500/10 print:border-neutral-300 opacity-60 print:opacity-100 print-force-black">
-                <p className="text-[10px] tracking-wider uppercase">© {studioInfo.name.toUpperCase()} / СПАСИБО ЗА ДОВЕРИЕ</p>
+                {/* Стороны */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 py-6" style={{ borderBottom: `1px solid ${LINE}` }}>
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-widest mb-1.5" style={{ color: MUTED }}>Исполнитель</p>
+                    <p className="text-sm font-semibold" style={{ color: INK }}>{studioInfo.name}</p>
+                    <p className="text-xs mt-0.5" style={{ color: MUTED }}>{studioInfo.email}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-semibold uppercase tracking-widest mb-1.5" style={{ color: MUTED }}>Заказчик</p>
+                    {clientName && <p className="text-sm font-semibold" style={{ color: INK }}>{clientName}</p>}
+                    <p className={clientName ? "text-xs mt-0.5" : "text-sm font-semibold"} style={{ color: clientName ? MUTED : INK }}>{clientEmail}</p>
+                  </div>
+                </div>
+
+                {/* Позиции */}
+                <div className="py-6">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-sm" style={{ borderCollapse: "collapse", minWidth: 480 }}>
+                      <thead>
+                        <tr style={{ background: SOFT, color: MUTED }}>
+                          <th className="py-2.5 px-3 text-xs font-semibold w-10" style={{ borderBottom: `1px solid ${LINE}` }}>№</th>
+                          <th className="py-2.5 px-3 text-xs font-semibold" style={{ borderBottom: `1px solid ${LINE}` }}>Наименование</th>
+                          <th className="py-2.5 px-3 text-xs font-semibold text-center" style={{ borderBottom: `1px solid ${LINE}` }}>Кол-во</th>
+                          <th className="py-2.5 px-3 text-xs font-semibold text-right" style={{ borderBottom: `1px solid ${LINE}` }}>Сумма</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {clientOrders.map((order, index) => {
+                          const state = getInvoiceState(order);
+                          return (
+                            <tr key={order.id}>
+                              <td className="py-3.5 px-3 align-top" style={{ color: MUTED, borderBottom: `1px solid ${LINE}` }}>{index + 1}</td>
+                              <td className="py-3.5 px-3 align-top" style={{ borderBottom: `1px solid ${LINE}` }}>
+                                <p className="font-semibold" style={{ color: INK }}>{order.service_name}</p>
+                                <p className="text-xs mt-0.5" style={{ color: MUTED }}>
+                                  Заказ {getInvoiceNumber(order.id)} от {formatDate(order.created_at)}
+                                  {state === "paid" && <span style={{ color: GREEN }}> · оплачен</span>}
+                                  {state === "cancelled" && <span style={{ color: "#b91c1c" }}> · аннулирован</span>}
+                                </p>
+                              </td>
+                              <td className="py-3.5 px-3 text-center align-top" style={{ color: INK, borderBottom: `1px solid ${LINE}` }}>1</td>
+                              <td className="py-3.5 px-3 text-right font-semibold align-top whitespace-nowrap" style={{ color: INK, borderBottom: `1px solid ${LINE}` }}>
+                                {formatRub(order.price)}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Итоги */}
+                  <div className="flex justify-end mt-5">
+                    <dl className="w-full sm:w-72 text-sm space-y-1.5">
+                      <div className="flex justify-between gap-6">
+                        <dt style={{ color: MUTED }}>Итого</dt>
+                        <dd className="font-semibold tabular-nums" style={{ color: INK }}>{formatRub(total)}</dd>
+                      </div>
+                      {paidTotal > 0 && !allPaid && (
+                        <div className="flex justify-between gap-6">
+                          <dt style={{ color: MUTED }}>Уже оплачено</dt>
+                          <dd className="font-semibold tabular-nums" style={{ color: GREEN }}>− {formatRub(paidTotal)}</dd>
+                        </div>
+                      )}
+                      {cancelledTotal > 0 && !allCancelled && (
+                        <div className="flex justify-between gap-6">
+                          <dt style={{ color: MUTED }}>Аннулировано</dt>
+                          <dd className="font-semibold tabular-nums" style={{ color: MUTED }}>− {formatRub(cancelledTotal)}</dd>
+                        </div>
+                      )}
+                      <div className="flex justify-between items-baseline gap-6 pt-3 mt-1" style={{ borderTop: `2px solid ${INK}` }}>
+                        <dt className="font-bold" style={{ color: INK }}>{allPaid ? "Оплачено" : "К оплате"}</dt>
+                        <dd className="text-xl font-black tabular-nums" style={{ color: allPaid ? GREEN : INK }}>
+                          {formatRub(allPaid ? total : dueTotal)}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                </div>
+
+                {/* Подвал документа */}
+                <div className="pt-5 text-xs leading-relaxed" style={{ borderTop: `1px solid ${LINE}`, color: MUTED }}>
+                  <p>Оплатить счёт можно онлайн в личном кабинете на сайте студии: раздел «Счета», кнопка «Оплатить».</p>
+                  <p className="mt-1">Вопросы по счёту: {studioInfo.email}. Спасибо, что выбрали {studioInfo.name}.</p>
+                </div>
               </div>
             </div>
           </motion.div>
