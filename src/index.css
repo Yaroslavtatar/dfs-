@@ -7,6 +7,19 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 }
 
+/* Нейтральные линии по умолчанию: без этого граница без явного цвета рисуется цветом текста,
+   а клавиатурный фокус браузера — ярко-синей обводкой */
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    border-color: #25262c;
+  }
+}
+
+:focus-visible {
+  outline: 1px solid #5b5e6a;
+  outline-offset: 2px;
+}
+
 /* Elegant and professional charcoal gray theme (Selectel-like dark grey console) */
 body {
   background-color: #121316;

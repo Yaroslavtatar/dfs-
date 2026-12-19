@@ -162,6 +162,26 @@ db.exec(`
     provider TEXT NOT NULL,
     description TEXT
   );
+
+  CREATE TABLE IF NOT EXISTS technologies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'other',
+    version TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    icon TEXT NOT NULL DEFAULT 'code',
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    is_visible INTEGER NOT NULL DEFAULT 1
+  );
+
+  CREATE TABLE IF NOT EXISTS ad_integrations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider TEXT NOT NULL,
+    name TEXT NOT NULL,
+    is_enabled INTEGER NOT NULL DEFAULT 0,
+    config TEXT NOT NULL DEFAULT '{}',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
 `);
 
 // Alter table migrations for payment_gateways
@@ -171,6 +191,31 @@ try { db.exec(`ALTER TABLE orders ADD COLUMN yookassa_payment_id TEXT;`); } catc
 try { db.exec(`ALTER TABLE orders ADD COLUMN requires_payment_approval INTEGER DEFAULT 0;`); } catch (e: any) {}
 try { db.exec(`ALTER TABLE orders ADD COLUMN is_payment_approved INTEGER DEFAULT 0;`); } catch (e: any) {}
 try { db.exec(`ALTER TABLE services ADD COLUMN price_type TEXT DEFAULT 'budget';`); } catch (e: any) {}
+try { db.exec(`ALTER TABLE services ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;`); } catch (e: any) {}
+
+// Seed technologies shown in the "Инфраструктура" block (editable from the admin panel)
+const technologiesCount = db.prepare("SELECT count(*) as count FROM technologies").get() as { count: number };
+if (technologiesCount.count === 0) {
+  const insertTech = db.prepare(`
+    INSERT INTO technologies (name, category, version, description, icon, sort_order)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `);
+  const defaultTech: [string, string, string, string, string][] = [
+    ["React + Vite SPA", "frontend", "v18.x / v19.x", "Ультрабыстрые интерфейсы со сложной компонентной логикой", "code"],
+    ["Node.js & Express", "backend", "v20.x", "Отказоустойчивое ядро, асинхронные обработчики", "cpu"],
+    ["SQLite Safe Storage", "db", "v3.x", "Локальное транзакционное решение, устойчивое к сбоям", "database"],
+    ["TypeScript Core", "other", "v5.x", "Строгая типизация для исключения рантайм-сбоев", "terminal"],
+    ["Tailwind CSS", "frontend", "v4.0", "Адаптивные и отзывчивые интерфейсы с чистой версткой", "laptop"],
+    ["Drizzle ORM", "db", "v0.30", "Типизированные безопасные SQL-запросы к БД", "settings"],
+    ["Security Sandboxing", "sec", "Core Protection", "Надежное экранирование ввода и валидация данных", "shield"],
+    ["XSS Protection Module", "sec", "Header Security", "Контроль заголовков контента (CSPs) и авторизация по соли", "shield"],
+    ["D3 & Recharts Engines", "frontend", "v2.x", "Интерактивные диаграммы и динамическая отрисовка финансовых логов", "chart"],
+    ["JSON Web Tokens (JWT)", "sec", "Session", "Шифрование клиентской сессии и безопасность cookies", "shield"],
+  ];
+  defaultTech.forEach(([name, category, version, description, icon], index) => {
+    insertTech.run(name, category, version, description, icon, (index + 1) * 10);
+  });
+}
 
 // Enforcement: Only YooKassa allowed
 db.prepare("DELETE FROM payment_gateways WHERE provider != 'yookassa'").run();
@@ -569,6 +614,7 @@ app.get("/api/settings", (req, res) => {
     if (settings.yookassa_shop_id === undefined) settings.yookassa_shop_id = "";
     if (settings.yookassa_secret_key === undefined) settings.yookassa_secret_key = "";
     if (settings.yookassa_enabled === undefined) settings.yookassa_enabled = false;
+    if (settings.ads_enabled === undefined) settings.ads_enabled = true;
 
     res.json(settings);
   } catch (error) {
@@ -659,37 +705,63 @@ app.get("/api/user/telegram-link", authenticateUser, async (req, res) => {
 
 
 // 2. Services Catalog
+// Публичный каталог показывает только активные услуги; админ видит все через /api/admin/services
 app.get("/api/services", (req, res) => {
   try {
-    const services = db.prepare("SELECT * FROM services ORDER BY id DESC").all();
+    const services = db.prepare("SELECT * FROM services WHERE is_active = 1 ORDER BY id DESC").all();
     res.json(services);
   } catch (error) {
     res.status(500).json({ error: "Не удалось загрузить каталог услуг" });
   }
 });
 
-app.post("/api/services", authenticateUser, requireAdmin, (req, res) => {
+app.get("/api/admin/services", authenticateUser, requireAdmin, (req, res) => {
   try {
-    const { name, description, price, category, delivery_days } = req.body;
-    if (!name || !description || isNaN(price) || !category || isNaN(delivery_days)) {
-      res.status(400).json({ error: "Предоставлены неполные или неверные данные услуги" });
-      return;
-    }
+    res.json(db.prepare("SELECT * FROM services ORDER BY id DESC").all());
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось загрузить каталог услуг" });
+  }
+});
 
-    const insert = db.prepare(`
-      INSERT INTO services (name, description, price, category, delivery_days, price_type)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `);
-    const result = insert.run(name.trim(), description.trim(), Number(price), category.trim(), Number(delivery_days), req.body.price_type || 'budget');
-    
-    res.status(201).json({
-      id: result.lastInsertRowid,
+function parseServiceBody(body: any): { value?: { name: string; description: string; price: number; category: string; delivery_days: number; price_type: string; is_active: number }; error?: string } {
+  const name = typeof body?.name === "string" ? body.name.trim() : "";
+  const description = typeof body?.description === "string" ? body.description.trim() : "";
+  const category = typeof body?.category === "string" ? body.category.trim() : "";
+  const price = Number(body?.price);
+  const deliveryDays = Number(body?.delivery_days);
+  if (!name || !description || !category || !Number.isFinite(price) || price < 0 || !Number.isFinite(deliveryDays) || deliveryDays < 0) {
+    return { error: "Предоставлены неполные или неверные данные услуги" };
+  }
+  if (name.length > 160 || category.length > 40 || description.length > 2000) {
+    return { error: "Слишком длинное название, категория или описание" };
+  }
+  return {
+    value: {
       name,
       description,
       price,
       category,
-      delivery_days
-    });
+      delivery_days: Math.round(deliveryDays),
+      price_type: body?.price_type === "price" ? "price" : "budget",
+      is_active: body?.is_active === false || body?.is_active === 0 ? 0 : 1,
+    },
+  };
+}
+
+app.post("/api/services", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const parsed = parseServiceBody(req.body);
+    if (!parsed.value) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const s = parsed.value;
+    const result = db.prepare(`
+      INSERT INTO services (name, description, price, category, delivery_days, price_type, is_active)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(s.name, s.description, s.price, s.category, s.delivery_days, s.price_type, s.is_active);
+
+    res.status(201).json({ id: Number(result.lastInsertRowid), ...s });
   } catch (error) {
     res.status(500).json({ error: "Ошибка при добавлении услуги в каталог" });
   }
@@ -697,27 +769,25 @@ app.post("/api/services", authenticateUser, requireAdmin, (req, res) => {
 
 app.put("/api/services/:id", authenticateUser, requireAdmin, (req, res) => {
   try {
-    const { name, description, price, category, delivery_days } = req.body;
     const { id } = req.params;
-
-    if (!name || !description || isNaN(price) || !category || isNaN(delivery_days)) {
-      res.status(400).json({ error: "Предоставлены неполные данные для изменения" });
+    const parsed = parseServiceBody(req.body);
+    if (!parsed.value) {
+      res.status(400).json({ error: parsed.error });
       return;
     }
-
-    const update = db.prepare(`
-      UPDATE services 
-      SET name = ?, description = ?, price = ?, category = ?, delivery_days = ?, price_type = ?
+    const s = parsed.value;
+    const result = db.prepare(`
+      UPDATE services
+      SET name = ?, description = ?, price = ?, category = ?, delivery_days = ?, price_type = ?, is_active = ?
       WHERE id = ?
-    `);
-    const result = update.run(name.trim(), description.trim(), Number(price), category.trim(), Number(delivery_days), req.body.price_type || 'budget', Number(id));
+    `).run(s.name, s.description, s.price, s.category, s.delivery_days, s.price_type, s.is_active, Number(id));
 
     if (result.changes === 0) {
       res.status(404).json({ error: "Услуга не найдена" });
       return;
     }
 
-    res.json({ id: Number(id), name, description, price, category, delivery_days });
+    res.json({ id: Number(id), ...s });
   } catch (error) {
     res.status(500).json({ error: "Не удалось обновить услугу" });
   }
@@ -739,6 +809,283 @@ app.delete("/api/services/:id", authenticateUser, requireAdmin, (req, res) => {
   }
 });
 
+
+// 2.1 Technologies (блок «Инфраструктура» на главной, редактируется в админке)
+const TECH_CATEGORIES = ["frontend", "backend", "db", "sec", "other"];
+const TECH_ICONS = ["code", "cpu", "database", "terminal", "laptop", "settings", "shield", "chart", "globe", "cloud", "bot", "lock"];
+
+function parseTechnologyBody(body: any): { value?: { name: string; category: string; version: string; description: string; icon: string; sort_order: number; is_visible: number }; error?: string } {
+  const name = typeof body?.name === "string" ? body.name.trim() : "";
+  if (!name) return { error: "Укажите название технологии" };
+  if (name.length > 80) return { error: "Название не длиннее 80 символов" };
+  const category = TECH_CATEGORIES.includes(body?.category) ? body.category : "other";
+  const version = typeof body?.version === "string" ? body.version.trim().slice(0, 40) : "";
+  const description = typeof body?.description === "string" ? body.description.trim().slice(0, 300) : "";
+  const icon = TECH_ICONS.includes(body?.icon) ? body.icon : "code";
+  const sortOrder = Number.isFinite(Number(body?.sort_order)) ? Math.round(Number(body.sort_order)) : 0;
+  return {
+    value: {
+      name,
+      category,
+      version,
+      description,
+      icon,
+      sort_order: sortOrder,
+      is_visible: body?.is_visible === false || body?.is_visible === 0 ? 0 : 1,
+    },
+  };
+}
+
+app.get("/api/technologies", (req, res) => {
+  try {
+    res.json(db.prepare("SELECT * FROM technologies WHERE is_visible = 1 ORDER BY sort_order ASC, id ASC").all());
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось загрузить технологии" });
+  }
+});
+
+app.get("/api/admin/technologies", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    res.json(db.prepare("SELECT * FROM technologies ORDER BY sort_order ASC, id ASC").all());
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось загрузить технологии" });
+  }
+});
+
+app.post("/api/admin/technologies", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const parsed = parseTechnologyBody(req.body);
+    if (!parsed.value) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const t = parsed.value;
+    // Новая технология по умолчанию встаёт в конец списка
+    if (req.body?.sort_order === undefined || req.body?.sort_order === "") {
+      const max = db.prepare("SELECT COALESCE(MAX(sort_order), 0) AS m FROM technologies").get() as { m: number };
+      t.sort_order = max.m + 10;
+    }
+    const result = db.prepare(`
+      INSERT INTO technologies (name, category, version, description, icon, sort_order, is_visible)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `).run(t.name, t.category, t.version, t.description, t.icon, t.sort_order, t.is_visible);
+    res.status(201).json({ id: Number(result.lastInsertRowid), ...t });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось добавить технологию" });
+  }
+});
+
+app.put("/api/admin/technologies/:id", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const parsed = parseTechnologyBody(req.body);
+    if (!parsed.value) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const t = parsed.value;
+    const result = db.prepare(`
+      UPDATE technologies
+      SET name = ?, category = ?, version = ?, description = ?, icon = ?, sort_order = ?, is_visible = ?
+      WHERE id = ?
+    `).run(t.name, t.category, t.version, t.description, t.icon, t.sort_order, t.is_visible, Number(req.params.id));
+    if (result.changes === 0) {
+      res.status(404).json({ error: "Технология не найдена" });
+      return;
+    }
+    res.json({ id: Number(req.params.id), ...t });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось обновить технологию" });
+  }
+});
+
+app.delete("/api/admin/technologies/:id", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const result = db.prepare("DELETE FROM technologies WHERE id = ?").run(Number(req.params.id));
+    if (result.changes === 0) {
+      res.status(404).json({ error: "Технология не найдена" });
+      return;
+    }
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось удалить технологию" });
+  }
+});
+
+// 2.2 Advertising integrations (вкладка «Реклама»)
+const AD_PROVIDERS = ["adfox", "yandex_rsya", "custom_code", "direct"] as const;
+type AdProvider = typeof AD_PROVIDERS[number];
+
+const str = (v: any, max: number) => (typeof v === "string" ? v.trim().slice(0, max) : "");
+const isHttpUrl = (v: string) => /^https?:\/\/[^\s"'<>]+$/i.test(v);
+const isImageUrl = (v: string) => isHttpUrl(v) || /^\/[A-Za-z0-9_\-./]+$/.test(v);
+const isIsoDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+
+// Конфигурацию каждого провайдера проверяем строго: ID попадают в скрипты на странице,
+// поэтому принимаем только ожидаемый формат, а не произвольную строку.
+function sanitizeAdConfig(provider: AdProvider, raw: any): { config?: Record<string, any>; error?: string } {
+  const c = raw && typeof raw === "object" ? raw : {};
+  switch (provider) {
+    case "adfox": {
+      const ownerId = str(c.owner_id, 12);
+      if (!/^\d{1,12}$/.test(ownerId)) return { error: "Adfox: укажите числовой ownerId (ID аккаунта Adfox)" };
+      const p1 = str(c.p1, 10);
+      const p2 = str(c.p2, 10);
+      if ((p1 && !/^[a-z0-9]+$/i.test(p1)) || (p2 && !/^[a-z0-9]+$/i.test(p2))) {
+        return { error: "Adfox: параметры p1 и p2 — латинские буквы и цифры (до 10 символов)" };
+      }
+      return { config: { owner_id: ownerId, p1, p2, height: clampHeight(c.height, 250) } };
+    }
+    case "yandex_rsya": {
+      const blockId = str(c.block_id, 40);
+      if (!/^[A-Za-z]{1,4}-[A-Za-z]{1,4}-\d{1,12}-\d{1,6}$/.test(blockId)) {
+        return { error: "Яндекс Реклама: ID блока вида R-A-123456-1" };
+      }
+      return { config: { block_id: blockId, height: clampHeight(c.height, 250) } };
+    }
+    case "custom_code": {
+      const html = typeof c.html === "string" ? c.html.trim() : "";
+      if (!html) return { error: "Вставьте код рекламного блока" };
+      if (html.length > 20000) return { error: "Код блока не длиннее 20 000 символов" };
+      return { config: { html, height: clampHeight(c.height, 250) } };
+    }
+    case "direct": {
+      const title = str(c.title, 120);
+      const text = str(c.text, 400);
+      const imageUrl = str(c.image_url, 500);
+      const link = str(c.link, 500);
+      const advertiser = str(c.advertiser, 120);
+      const erid = str(c.erid, 64);
+      const buttonText = str(c.button_text, 30) || "Подробнее";
+      const startDate = str(c.start_date, 10);
+      const endDate = str(c.end_date, 10);
+      if (!title) return { error: "Прямая реклама: укажите заголовок" };
+      if (!isHttpUrl(link)) return { error: "Прямая реклама: ссылка должна начинаться с http:// или https://" };
+      if (imageUrl && !isImageUrl(imageUrl)) return { error: "Прямая реклама: неверный адрес изображения" };
+      if (!advertiser) return { error: "Прямая реклама: укажите рекламодателя (он показывается в пометке «Реклама»)" };
+      if (erid && !/^[A-Za-z0-9]+$/.test(erid)) return { error: "Токен erid — латинские буквы и цифры" };
+      if ((startDate && !isIsoDate(startDate)) || (endDate && !isIsoDate(endDate))) return { error: "Даты в формате ГГГГ-ММ-ДД" };
+      if (startDate && endDate && startDate > endDate) return { error: "Дата окончания раньше даты начала" };
+      return { config: { title, text, image_url: imageUrl, link, advertiser, erid, button_text: buttonText, start_date: startDate, end_date: endDate } };
+    }
+  }
+}
+
+function clampHeight(v: any, fallback: number): number {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(1200, Math.max(50, n));
+}
+
+function mapAdRow(row: any) {
+  let config: Record<string, any> = {};
+  try { config = JSON.parse(row.config || "{}"); } catch { config = {}; }
+  return { id: row.id, provider: row.provider, name: row.name, is_enabled: !!row.is_enabled, config, created_at: row.created_at };
+}
+
+function adsGloballyEnabled(): boolean {
+  const row = db.prepare("SELECT value FROM settings WHERE key = 'ads_enabled'").get() as { value: string } | undefined;
+  return !row || row.value !== "false";
+}
+
+// Публичный список: только включённые интеграции; у прямой рекламы учитываем даты показа
+app.get("/api/ads", (req, res) => {
+  try {
+    if (!adsGloballyEnabled()) {
+      res.json({ enabled: false, items: [] });
+      return;
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const items = db.prepare("SELECT * FROM ad_integrations WHERE is_enabled = 1 ORDER BY id ASC").all()
+      .map(mapAdRow)
+      .filter((ad: any) => {
+        if (ad.provider !== "direct") return true;
+        const { start_date, end_date } = ad.config;
+        if (start_date && today < start_date) return false;
+        if (end_date && today > end_date) return false;
+        return true;
+      })
+      .map((ad: any) => ({ id: ad.id, provider: ad.provider, name: ad.name, config: ad.config }));
+    res.json({ enabled: true, items });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось загрузить рекламу" });
+  }
+});
+
+app.get("/api/admin/ads", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    res.json(db.prepare("SELECT * FROM ad_integrations ORDER BY id ASC").all().map(mapAdRow));
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось загрузить рекламные интеграции" });
+  }
+});
+
+function parseAdBody(body: any): { value?: { provider: AdProvider; name: string; is_enabled: number; config: string }; error?: string } {
+  const provider = body?.provider as AdProvider;
+  if (!AD_PROVIDERS.includes(provider)) return { error: "Неизвестный тип рекламной интеграции" };
+  const name = str(body?.name, 80);
+  if (!name) return { error: "Укажите название интеграции" };
+  const checked = sanitizeAdConfig(provider, body?.config);
+  if (!checked.config) return { error: checked.error };
+  return {
+    value: {
+      provider,
+      name,
+      is_enabled: body?.is_enabled ? 1 : 0,
+      config: JSON.stringify(checked.config),
+    },
+  };
+}
+
+app.post("/api/admin/ads", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const parsed = parseAdBody(req.body);
+    if (!parsed.value) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const a = parsed.value;
+    const result = db.prepare("INSERT INTO ad_integrations (provider, name, is_enabled, config) VALUES (?, ?, ?, ?)")
+      .run(a.provider, a.name, a.is_enabled, a.config);
+    const row = db.prepare("SELECT * FROM ad_integrations WHERE id = ?").get(Number(result.lastInsertRowid));
+    res.status(201).json(mapAdRow(row));
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось добавить рекламную интеграцию" });
+  }
+});
+
+app.put("/api/admin/ads/:id", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const parsed = parseAdBody(req.body);
+    if (!parsed.value) {
+      res.status(400).json({ error: parsed.error });
+      return;
+    }
+    const a = parsed.value;
+    const result = db.prepare("UPDATE ad_integrations SET provider = ?, name = ?, is_enabled = ?, config = ? WHERE id = ?")
+      .run(a.provider, a.name, a.is_enabled, a.config, Number(req.params.id));
+    if (result.changes === 0) {
+      res.status(404).json({ error: "Интеграция не найдена" });
+      return;
+    }
+    const row = db.prepare("SELECT * FROM ad_integrations WHERE id = ?").get(Number(req.params.id));
+    res.json(mapAdRow(row));
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось обновить рекламную интеграцию" });
+  }
+});
+
+app.delete("/api/admin/ads/:id", authenticateUser, requireAdmin, (req, res) => {
+  try {
+    const result = db.prepare("DELETE FROM ad_integrations WHERE id = ?").run(Number(req.params.id));
+    if (result.changes === 0) {
+      res.status(404).json({ error: "Интеграция не найдена" });
+      return;
+    }
+    res.json({ success: true });
+  } catch (error) {
+    res.status(500).json({ error: "Не удалось удалить рекламную интеграцию" });
+  }
+});
 
 app.get("/api/admin/orders/:userId", authenticateUser, requireAdmin, (req, res) => {
   try {
@@ -787,7 +1134,7 @@ app.post("/api/orders", authenticateUser, (req, res) => {
       targetServiceId = null;
     } else if (service_id) {
       const service = db.prepare("SELECT * FROM services WHERE id = ?").get(service_id) as any;
-      if (!service) {
+      if (!service || service.is_active === 0) {
         res.status(404).json({ error: "Выбранная услуга не найдена в каталоге" });
         return;
       }
@@ -1486,11 +1833,13 @@ app.get("/api/admin/export", authenticateUser, requireAdmin, (req, res) => {
     const portfolio = db.prepare("SELECT * FROM portfolio").all();
     const settings = db.prepare("SELECT * FROM settings").all();
     const payment_gateways = db.prepare("SELECT * FROM payment_gateways").all();
+    const technologies = db.prepare("SELECT * FROM technologies").all();
+    const ad_integrations = db.prepare("SELECT * FROM ad_integrations").all();
 
     res.json({
       metadata: {
         exported_at: new Date().toISOString(),
-        version: "2.0"
+        version: "2.1"
       },
       users,
       services,
@@ -1498,7 +1847,9 @@ app.get("/api/admin/export", authenticateUser, requireAdmin, (req, res) => {
       notifications,
       portfolio,
       settings,
-      payment_gateways
+      payment_gateways,
+      technologies,
+      ad_integrations
     });
   } catch (error: any) {
     console.error("Export error:", error);
@@ -1508,7 +1859,7 @@ app.get("/api/admin/export", authenticateUser, requireAdmin, (req, res) => {
 
 app.post("/api/admin/import", authenticateUser, requireAdmin, (req, res) => {
   try {
-    const { users, services, orders, notifications, portfolio, settings, payment_gateways } = req.body;
+    const { users, services, orders, notifications, portfolio, settings, payment_gateways, technologies, ad_integrations } = req.body;
     
     // Disable foreign keys temporarily during the import transaction to avoid cascade deletion or constraint failures
     db.pragma("foreign_keys = OFF");
@@ -1551,8 +1902,8 @@ app.post("/api/admin/import", authenticateUser, requireAdmin, (req, res) => {
         if (services && Array.isArray(services)) {
           db.prepare("DELETE FROM services").run();
           const stmt = db.prepare(`
-            INSERT OR REPLACE INTO services (id, name, description, price, category, delivery_days, price_type)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT OR REPLACE INTO services (id, name, description, price, category, delivery_days, price_type, is_active)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
           `);
           for (const s of services) {
              stmt.run(
@@ -1562,7 +1913,8 @@ app.post("/api/admin/import", authenticateUser, requireAdmin, (req, res) => {
                Number(s.price || 0),
                s.category || "Разработка",
                Number(s.delivery_days || 1),
-               s.price_type || "budget"
+               s.price_type || "budget",
+               s.is_active === 0 || s.is_active === false ? 0 : 1
              );
           }
         }
@@ -1656,6 +2008,40 @@ app.post("/api/admin/import", authenticateUser, requireAdmin, (req, res) => {
                g.provider || "yookassa",
                g.description || null
              );
+          }
+        }
+
+        // 8. Technologies (старые бэкапы без этого поля не трогают текущий список)
+        if (technologies && Array.isArray(technologies)) {
+          db.prepare("DELETE FROM technologies").run();
+          const stmt = db.prepare(`
+            INSERT OR REPLACE INTO technologies (id, name, category, version, description, icon, sort_order, is_visible)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+          for (const t of technologies) {
+            const parsed = parseTechnologyBody(t);
+            if (!parsed.value) continue;
+            const v = parsed.value;
+            stmt.run(t.id !== undefined ? t.id : null, v.name, v.category, v.version, v.description, v.icon, v.sort_order, v.is_visible);
+          }
+        }
+
+        // 9. Ad integrations: конфиг снова проходит ту же проверку, что и при ручном добавлении
+        if (ad_integrations && Array.isArray(ad_integrations)) {
+          db.prepare("DELETE FROM ad_integrations").run();
+          const stmt = db.prepare(`
+            INSERT OR REPLACE INTO ad_integrations (id, provider, name, is_enabled, config, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+          `);
+          for (const a of ad_integrations) {
+            let cfg: any = a.config;
+            if (typeof cfg === "string") {
+              try { cfg = JSON.parse(cfg); } catch { cfg = {}; }
+            }
+            const parsed = parseAdBody({ ...a, config: cfg });
+            if (!parsed.value) continue;
+            const v = parsed.value;
+            stmt.run(a.id !== undefined ? a.id : null, v.provider, v.name, v.is_enabled, v.config, a.created_at || new Date().toISOString());
           }
         }
       })();
