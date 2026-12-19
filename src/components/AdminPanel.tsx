@@ -2,10 +2,12 @@ import React, { useState, useEffect } from "react";
 import { Order, Service, PortfolioProject, User } from "../types";
 import { 
   RefreshCw, Edit3, Trash2, Plus, CheckCircle, Database, Radio,
-  Send, ShieldCheck, Key, Copy, Check, Users, CreditCard, Bell, Sparkles, FileText, ChevronDown, Settings, Download, Upload
+  Send, ShieldCheck, Key, Copy, Check, Users, CreditCard, Bell, Sparkles, FileText, ChevronDown, Settings, Download, Upload, Megaphone
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import InvoiceModal from "./InvoiceModal";
+import AdminServices from "./AdminServices";
+import AdminAds from "./AdminAds";
 
 interface AdminPanelProps {
   user: User;
@@ -13,9 +15,8 @@ interface AdminPanelProps {
   services: Service[];
   portfolioProjects: PortfolioProject[];
   onUpdateOrderStatus: (id: number, details: { status: Order["status"]; progress: number; custom_report?: string; price?: number; billing_status?: Order["billing_status"], requires_payment_approval?: number, is_payment_approved?: number }) => Promise<void>;
-  onAddService: (newService: Omit<Service, "id">) => Promise<void>;
-  onEditService: (id: number, updatedService: Omit<Service, "id">) => Promise<void>;
-  onDeleteService: (id: number) => Promise<void>;
+  /** Услуги и технологии админ правит сам внутри AdminServices; после правок нужно обновить публичный каталог */
+  onServicesChanged: () => void;
   theme?: "light" | "cyber";
 }
 
@@ -25,14 +26,11 @@ export default function AdminPanel({
   services,
   portfolioProjects,
   onUpdateOrderStatus,
-  onAddService,
-  onEditService,
-  onDeleteService,
+  onServicesChanged,
   theme = "light"
 }: AdminPanelProps) {
   const isCyber = theme === "cyber";
-  const [activeTab, setActiveTab] = useState<"projects" | "services" | "accounts" | "gateways" | "settings">("projects");
-  const [editingServiceId, setEditingServiceId] = useState<number | null>(null);
+  const [activeTab, setActiveTab] = useState<"projects" | "services" | "ads" | "accounts" | "gateways" | "settings">("projects");
 
   // Core settings state
   const [settings, setSettings] = useState<Record<string, any>>({
@@ -84,24 +82,6 @@ export default function AdminPanel({
   const [editIsApproved, setEditIsApproved] = useState<boolean>(false);
   const [isUpdatingOrder, setIsUpdatingOrder] = useState<boolean>(false);
 
-  // New Service inputs state
-  const [newServiceName, setNewServiceName] = useState<string>("");
-  const [newServiceDesc, setNewServiceDesc] = useState<string>("");
-  const [newServicePrice, setNewServicePrice] = useState<number>(10000);
-  const [newServicePriceType, setNewServicePriceType] = useState<"price" | "budget">("budget");
-  const [newServiceCat, setNewServiceCat] = useState<string>("Разработка");
-  const [newServiceDays, setNewServiceDays] = useState<number>(7);
-  const [showAddServiceForm, setShowAddServiceForm] = useState<boolean>(false);
-
-  // Edit Service inputs state
-  const [editServiceName, setEditServiceName] = useState<string>("");
-  const [editServiceDesc, setEditServiceDesc] = useState<string>("");
-  const [editServicePrice, setEditServicePrice] = useState<number>(10000);
-  const [editServicePriceType, setEditServicePriceType] = useState<"price" | "budget">("budget");
-  const [editServiceCat, setEditServiceCat] = useState<string>("Разработка");
-  const [editServiceDays, setEditServiceDays] = useState<number>(7);
-
-  const [serviceError, setServiceError] = useState<string>("");
   const [gateways, setGateways] = useState<any[]>([]);
   const [loadingGateways, setLoadingGateways] = useState<boolean>(false);
 
@@ -446,62 +426,6 @@ export default function AdminPanel({
     }
   };
 
-  const createService = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newServiceName || !newServiceDesc || newServicePrice <= 0 || newServiceDays <= 0) {
-      setServiceError("Заполните все поля корректными данными!");
-      return;
-    }
-
-    setServiceError("");
-    try {
-      await onAddService({
-        name: newServiceName,
-        description: newServiceDesc,
-        price: Number(newServicePrice),
-        price_type: newServicePriceType,
-        category: newServiceCat,
-        delivery_days: Number(newServiceDays)
-      });
-      setNewServiceName("");
-      setNewServiceDesc("");
-      setShowAddServiceForm(false);
-    } catch (err) {
-      setServiceError("Не удалось создать услугу.");
-    }
-  };
-
-  const saveEditedService = async (id: number) => {
-    if (!editServiceName || !editServiceDesc || editServicePrice <= 0 || editServiceDays <= 0) {
-      setServiceError("Некорректные данные!");
-      return;
-    }
-
-    try {
-      await onEditService(id, {
-        name: editServiceName,
-        description: editServiceDesc,
-        price: Number(editServicePrice),
-        price_type: editServicePriceType,
-        category: editServiceCat,
-        delivery_days: Number(editServiceDays)
-      });
-      setEditingServiceId(null);
-    } catch (err) {
-      alert("Ошибка обновления услуги");
-    }
-  };
-
-  const startEditingService = (service: Service) => {
-    setEditingServiceId(service.id);
-    setEditServiceName(service.name);
-    setEditServiceDesc(service.description);
-    setEditServicePrice(service.price);
-    setEditServicePriceType(service.price_type || "budget");
-    setEditServiceCat(service.category);
-    setEditServiceDays(service.delivery_days);
-  };
-
   const [clientStatusFilter, setClientStatusFilter] = useState<string>("all");
   const [expandedClients, setExpandedClients] = useState<Record<string, boolean>>({});
   const [viewingInvoiceClient, setViewingInvoiceClient] = useState<{ email: string; orders: Order[] } | null>(null);
@@ -539,82 +463,36 @@ export default function AdminPanel({
       </div>
 
       {/* Admin tabs switcher */}
-      <div className={`flex flex-wrap border-b mb-8 ${isCyber ? "border-[#1C2C5E]/80" : "border-neutral-200"}`} id="admin-tabs">
-        <button
-          onClick={() => setActiveTab("projects")}
-          id="admin-tab-projects"
-          className={`px-5 py-3 font-semibold text-xs sm:text-sm uppercase tracking-wider transition border-b-2 cursor-pointer ${
-            activeTab === "projects"
-              ? isCyber 
-                ? "border-sky-450 text-sky-400 font-bold"
-                : "border-[#1A1A1A] text-[#1A1A1A]"
-              : isCyber 
-                ? "border-transparent text-slate-500 hover:text-slate-300"
-                : "border-transparent text-neutral-400 hover:text-[#1A1A1A]"
-          }`}
-        >
-          Заказы Клиентов ({orders.length})
-        </button>
-        <button
-          onClick={() => setActiveTab("services")}
-          id="admin-tab-services"
-          className={`px-5 py-3 font-semibold text-xs sm:text-sm uppercase tracking-wider transition border-b-2 cursor-pointer ${
-            activeTab === "services"
-              ? isCyber 
-                ? "border-sky-450 text-sky-400 font-bold"
-                : "border-[#1A1A1A] text-[#1A1A1A]"
-              : isCyber 
-                ? "border-transparent text-slate-500 hover:text-slate-300"
-                : "border-transparent text-neutral-400 hover:text-[#1A1A1A]"
-          }`}
-        >
-          Управление услугами ({services.length})
-        </button>
-        <button
-          onClick={() => setActiveTab("accounts")}
-          id="admin-tab-accounts"
-          className={`px-5 py-3 font-semibold text-xs sm:text-sm uppercase tracking-wider transition border-b-2 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === "accounts"
-              ? isCyber 
-                ? "border-sky-450 text-sky-400 font-bold"
-                : "border-[#1A1A1A] text-[#1A1A1A]"
-              : isCyber 
-                ? "border-transparent text-slate-500 hover:text-slate-300"
-                : "border-transparent text-neutral-400 hover:text-[#1A1A1A]"
-          }`}
-        >
-          <Users size={13} /> Аккаунты
-        </button>
-        <button
-          onClick={() => setActiveTab("gateways")}
-          id="admin-tab-gateways"
-          className={`px-5 py-3 font-semibold text-xs sm:text-sm uppercase tracking-wider transition border-b-2 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === "gateways"
-              ? isCyber 
-                ? "border-sky-450 text-sky-400 font-bold"
-                : "border-[#1A1A1A] text-[#1A1A1A]"
-              : isCyber 
-                ? "border-transparent text-slate-500 hover:text-slate-300"
-                : "border-transparent text-neutral-400 hover:text-[#1A1A1A]"
-          }`}
-        >
-          <CreditCard size={13} /> Эквайринг ЮKassa
-        </button>
-        <button
-          onClick={() => setActiveTab("settings")}
-          id="admin-tab-settings"
-          className={`px-5 py-3 font-semibold text-xs sm:text-sm uppercase tracking-wider transition border-b-2 cursor-pointer flex items-center gap-1.5 ${
-            activeTab === "settings"
-              ? isCyber 
-                ? "border-sky-450 text-sky-400 font-bold"
-                : "border-[#1A1A1A] text-[#1A1A1A]"
-              : isCyber 
-                ? "border-transparent text-slate-500 hover:text-slate-300"
-                : "border-transparent text-neutral-400 hover:text-[#1A1A1A]"
-          }`}
-        >
-          <Database size={13} /> Инфраструктура и Настройки
-        </button>
+      <div className={`flex flex-wrap border-b mb-8 ${isCyber ? "border-[#25262c]" : "border-neutral-200"}`} id="admin-tabs">
+        {([
+          { id: "projects", label: `Заказы Клиентов (${orders.length})`, icon: null },
+          { id: "services", label: `Услуги и технологии (${services.length})`, icon: null },
+          { id: "ads", label: "Реклама", icon: Megaphone },
+          { id: "accounts", label: "Аккаунты", icon: Users },
+          { id: "gateways", label: "Эквайринг ЮKassa", icon: CreditCard },
+          { id: "settings", label: "Инфраструктура и Настройки", icon: Database },
+        ] as const).map(tab => {
+          const Icon = tab.icon;
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              id={`admin-tab-${tab.id}`}
+              className={`px-5 py-3 font-semibold text-xs sm:text-sm uppercase tracking-wider transition border-b-2 cursor-pointer flex items-center gap-1.5 ${
+                active
+                  ? isCyber
+                    ? "border-white text-white font-bold"
+                    : "border-[#1A1A1A] text-[#1A1A1A]"
+                  : isCyber
+                    ? "border-transparent text-slate-500 hover:text-slate-300"
+                    : "border-transparent text-neutral-400 hover:text-[#1A1A1A]"
+              }`}
+            >
+              {Icon && <Icon size={13} />} {tab.label}
+            </button>
+          );
+        })}
       </div>
 
       {/* 1. PROJECTS LIST TAB */}
@@ -626,7 +504,7 @@ export default function AdminPanel({
               value={clientStatusFilter}
               onChange={(e) => setClientStatusFilter(e.target.value)}
               className={`p-2.5 text-xs rounded-xl outline-none border cursor-pointer font-bold ${
-                isCyber ? "bg-[#060F25] border-[#1C2C5E] text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                isCyber ? "bg-[#060F25] border-[#1C2C5E] text-white focus:border-neutral-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
               }`}
             >
               <option value="all">Все клиенты</option>
@@ -651,7 +529,7 @@ export default function AdminPanel({
                   key={email} 
                   className={`border rounded-3xl p-6 sm:p-8 transition-all flex flex-col justify-between ${
                     isCyber 
-                      ? "bg-gradient-to-b from-[#091129]/95 to-[#050a1b]/95 border-[#152960]/80 text-white" 
+                      ? "bg-gradient-to-b from-[#091129]/95 to-[#050a1b]/95 border-[#25262c] text-white" 
                       : "bg-white border-neutral-200 text-[#1A1A1A]"
                   }`}
                 >
@@ -690,7 +568,7 @@ export default function AdminPanel({
                              onClick={(e) => { e.stopPropagation(); setViewingInvoiceClient({ email, orders: clientsMap[email] }); }}
                              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold border transition duration-200 cursor-pointer ${
                                isCyber 
-                                 ? "bg-sky-950/20 border-sky-800/40 text-sky-400 hover:bg-sky-900/40" 
+                                 ? "bg-sky-950/20 border-[#25262c]/40 text-sky-400 hover:bg-sky-900/40" 
                                  : "bg-white border-neutral-200 text-neutral-800 hover:bg-neutral-50 hover:border-neutral-300 shadow-sm"
                              }`}
                            >
@@ -712,7 +590,7 @@ export default function AdminPanel({
                                      : order.status === "accepted"
                                        ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
                                        : order.status === "in_progress"
-                                         ? "bg-sky-500/10 text-sky-400 border-sky-500/20"
+                                         ? "bg-sky-500/10 text-sky-400 border-neutral-500/20"
                                          : "bg-amber-500/10 text-amber-500 border-amber-500/20"
                                  }`}>
                                    {order.status === "delivered" ? "Передан" : order.status === "accepted" ? "Принят" : order.status === "in_progress" ? "В разработке" : "На согласование"}
@@ -731,7 +609,7 @@ export default function AdminPanel({
                                    onClick={(e) => { e.stopPropagation(); handleOpenOrderEditor(order); }}
                                    className={`px-3 py-1 text-xs font-bold rounded-lg transition border cursor-pointer ${
                                      isCyber 
-                                       ? "bg-sky-950/40 border-sky-800 text-sky-400 hover:bg-sky-900/60" 
+                                       ? "bg-sky-950/40 border-[#25262c] text-sky-400 hover:bg-sky-900/60" 
                                        : "bg-white border-neutral-200 text-neutral-700 hover:bg-neutral-100 hover:border-neutral-300"
                                    }`}
                                  >
@@ -752,7 +630,7 @@ export default function AdminPanel({
           {/* Edit status modal inline dropdown dialog */}
           {selectedOrderId !== null && (
             <div className={`p-6 border rounded-2xl ${
-              isCyber ? "bg-[#060F25] border-sky-900/40 text-slate-350" : "bg-neutral-50 border-neutral-250 text-neutral-700"
+              isCyber ? "bg-[#060F25] border-[#25262c]/40 text-slate-350" : "bg-neutral-50 border-neutral-250 text-neutral-700"
             }`}>
               <h4 className="font-bold text-sm mb-4 font-sans">Редактирование заказа #{selectedOrderId}</h4>
               <form onSubmit={submitOrderUpdate} className="space-y-4">
@@ -763,7 +641,7 @@ export default function AdminPanel({
                       value={editStatus}
                       onChange={(e) => setEditStatus(e.target.value as Order["status"])}
                       className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
-                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-neutral-900"
+                        isCyber ? "bg-[#030614] border-[#25262c] text-white" : "bg-white border-neutral-200 text-neutral-900"
                       }`}
                     >
                       <option value="pending">На согласование</option>
@@ -781,7 +659,7 @@ export default function AdminPanel({
                       value={editPrice}
                       onChange={(e) => setEditPrice(Number(e.target.value))}
                       className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
-                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-neutral-900"
+                        isCyber ? "bg-[#030614] border-[#25262c] text-white" : "bg-white border-neutral-200 text-neutral-900"
                       }`}
                     />
                   </div>
@@ -794,7 +672,7 @@ export default function AdminPanel({
                       value={editBillingStatus}
                       onChange={(e) => setEditBillingStatus(e.target.value as Order["billing_status"])}
                       className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
-                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-neutral-900"
+                        isCyber ? "bg-[#030614] border-[#25262c] text-white" : "bg-white border-neutral-200 text-neutral-900"
                       }`}
                     >
                       <option value="unpaid">Не оплачено</option>
@@ -845,7 +723,7 @@ export default function AdminPanel({
                     onChange={(e) => setEditReport(e.target.value)}
                     placeholder="Описание текущего этапа..."
                     className={`w-full p-3 text-xs rounded-xl outline-none border resize-none ${
-                      isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-neutral-900"
+                      isCyber ? "bg-[#030614] border-[#25262c] text-white" : "bg-white border-neutral-200 text-neutral-900"
                     }`}
                   />
                 </div>
@@ -876,257 +754,10 @@ export default function AdminPanel({
 
       {/* 2. SERVICES CATALOG TAB */}
       {activeTab === "services" && (
-        <div className="space-y-6" id="admin-services-panel">
-          <div className="flex justify-between items-center">
-            <h3 className={`font-sans font-bold text-base ${isCyber ? "text-white" : "text-[#1A1A1A]"}`}>Каталог услуг студии</h3>
-            <button
-              onClick={() => setShowAddServiceForm(!showAddServiceForm)}
-              id="admin-add-service-btn"
-              className="bg-sky-600 text-white px-4 py-2 rounded-xl text-xs font-semibold hover:bg-sky-500 transition flex items-center gap-1.5"
-            >
-              <Plus size={13} /> {showAddServiceForm ? "Свернуть форму" : "Добавить новую услугу"}
-            </button>
-          </div>
-
-          {/* New service creation form */}
-          {showAddServiceForm && (
-            <div className={`p-5 sm:p-6 border rounded-2xl ${
-              isCyber ? "bg-[#060F25] border-sky-900/40 text-slate-300" : "bg-neutral-50 border-neutral-220 text-neutral-700"
-            }`} id="add-service-form">
-              <h4 className="font-bold text-xs uppercase tracking-wider mb-4 font-mono">Добавить новую услугу в розничный прайс</h4>
-              {serviceError && <div className="text-red-400 text-xs font-mono mb-3">{serviceError}</div>}
-              
-              <form onSubmit={createService} className="space-y-4 font-sans">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Название услуги:</label>
-                    <input
-                      type="text"
-                      value={newServiceName}
-                      onChange={(e) => setNewServiceName(e.target.value)}
-                      placeholder="Например: Разработка сложного Телеграм-Бота"
-                      className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
-                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
-                      }`}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Категория:</label>
-                    <select
-                      value={newServiceCat}
-                      onChange={(e) => setNewServiceCat(e.target.value)}
-                      className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
-                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
-                      }`}
-                    >
-                      <option value="Разработка">Разработка</option>
-                      <option value="Поддержка">Поддержка</option>
-                      <option value="Маркетинг">Маркетинг</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div>
-                    <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Тип цены:</label>
-                    <select
-                      value={newServicePriceType}
-                      onChange={(e) => setNewServicePriceType(e.target.value as "price" | "budget")}
-                      className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
-                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
-                      }`}
-                    >
-                      <option value="price">Цена</option>
-                      <option value="budget">Приблизительный бюджет</option>
-                    </select>
-                  </div>
-                  
-                  <div>
-                    <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Цена (в рублях):</label>
-                    <input
-                      type="number"
-                      value={newServicePrice}
-                      onChange={(e) => setNewServicePrice(Number(e.target.value))}
-                      className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
-                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
-                      }`}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Срок сдачи (дней):</label>
-                    <input
-                      type="number"
-                      value={newServiceDays}
-                      onChange={(e) => setNewServiceDays(Number(e.target.value))}
-                      className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
-                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
-                      }`}
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Отказоустойчивое описание услуги:</label>
-                  <textarea
-                    rows={2}
-                    value={newServiceDesc}
-                    onChange={(e) => setNewServiceDesc(e.target.value)}
-                    placeholder="Подробно распишите, что входит в указанную стоимость..."
-                    className={`w-full p-3 text-xs rounded-xl outline-none border resize-none ${
-                      isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
-                    }`}
-                  />
-                </div>
-
-                <button
-                  type="submit"
-                  className="bg-sky-600 text-white px-5 py-2.5 rounded-xl text-xs font-semibold hover:bg-sky-505 transition"
-                >
-                  Разместить в портфеле каталога
-                </button>
-              </form>
-            </div>
-          )}
-
-          {/* Clean Desktop Services listing table */}
-          <div className="bg-slate-950 border border-slate-900 rounded-2xl overflow-hidden">
-            <table className="w-full border-collapse text-left text-slate-300">
-              <thead className="bg-slate-900 text-slate-400 text-[10px] font-mono border-b border-slate-800">
-                <tr>
-                  <th className="p-4 uppercase">Услуга</th>
-                  <th className="p-4 uppercase">Категория</th>
-                  <th className="p-4 uppercase">Цена (РФ)</th>
-                  <th className="p-4 uppercase">Срок (дней)</th>
-                  <th className="p-4 uppercase text-right">Настройки</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-900">
-                {services.map((service) => (
-                  <tr key={service.id} className="hover:bg-slate-900/40">
-                    <td className="p-4 max-w-sm">
-                      {editingServiceId === service.id ? (
-                        <div className="space-y-2">
-                          <input
-                            type="text"
-                            value={editServiceName}
-                            onChange={(e) => setEditServiceName(e.target.value)}
-                            className="bg-slate-900 text-white border border-slate-850 p-1 rounded font-sans w-full"
-                          />
-                          <textarea
-                            value={editServiceDesc}
-                            onChange={(e) => setEditServiceDesc(e.target.value)}
-                            rows={2}
-                            className="bg-slate-900 text-slate-300 border border-slate-850 p-1 rounded font-sans w-full resize-none text-[11px]"
-                          />
-                        </div>
-                      ) : (
-                        <div>
-                          <strong className="text-white text-sm font-sans">{service.name}</strong>
-                          <p className="text-[10px] text-slate-500 leading-normal line-clamp-2 mt-0.5">{service.description}</p>
-                        </div>
-                      )}
-                    </td>
-
-                    <td className="p-4 font-mono">
-                      {editingServiceId === service.id ? (
-                        <select
-                          value={editServiceCat}
-                          onChange={(e) => setEditServiceCat(e.target.value)}
-                          className="bg-slate-900 text-white border border-slate-850 p-1 rounded"
-                        >
-                          <option value="Разработка">Разработка</option>
-                          <option value="Поддержка">Поддержка</option>
-                          <option value="Маркетинг">Маркетинг</option>
-                        </select>
-                      ) : (
-                        <span className="bg-slate-900 border border-slate-850 px-2 py-0.5 rounded text-[10px] text-slate-400 uppercase">
-                          {service.category}
-                        </span>
-                      )}
-                    </td>
-
-                    <td className="p-4 font-mono font-bold text-white">
-                      {editingServiceId === service.id ? (
-                        <div className="space-y-2">
-                          <select
-                            value={editServicePriceType}
-                            onChange={(e) => setEditServicePriceType(e.target.value as "price" | "budget")}
-                            className="bg-slate-900 text-white border border-slate-850 p-1 rounded font-sans w-full text-xs"
-                          >
-                            <option value="price">Цена</option>
-                            <option value="budget">Бюджет</option>
-                          </select>
-                          <input
-                            type="number"
-                            value={editServicePrice}
-                            onChange={(e) => setEditServicePrice(Number(e.target.value))}
-                            className="bg-slate-900 text-white border border-slate-850 p-1 rounded w-full"
-                          />
-                        </div>
-                      ) : (
-                        <span>{service.price.toLocaleString("ru-RU")} ₽</span>
-                      )}
-                    </td>
-
-                    <td className="p-4 font-mono">
-                      {editingServiceId === service.id ? (
-                        <input
-                          type="number"
-                          value={editServiceDays}
-                          onChange={(e) => setEditServiceDays(Number(e.target.value))}
-                          className="bg-slate-900 text-white border border-slate-850 p-1 rounded w-16"
-                        />
-                      ) : (
-                        <span>{service.delivery_days}</span>
-                      )}
-                    </td>
-
-                    <td className="p-4 text-right">
-                      {editingServiceId === service.id ? (
-                        <div className="flex gap-2 justify-end">
-                          <button
-                            id={`cancel-edit-service-${service.id}`}
-                            onClick={() => setEditingServiceId(null)}
-                            className="bg-slate-900 border border-slate-800 px-2 py-1 rounded text-red-400 hover:bg-slate-800"
-                          >
-                            ×
-                          </button>
-                          <button
-                            id={`save-edit-service-${service.id}`}
-                            onClick={() => saveEditedService(service.id)}
-                            className="bg-emerald-950 text-emerald-400 border border-emerald-900 px-2.5 py-1 rounded hover:bg-emerald-900"
-                          >
-                            ок
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex gap-2 justify-end">
-                          <button
-                            id={`edit-service-btn-${service.id}`}
-                            onClick={() => startEditingService(service)}
-                            className="p-1 hover:bg-slate-900 text-slate-400 hover:text-white rounded transition"
-                          >
-                            <Edit3 size={14} />
-                          </button>
-                          <button
-                            id={`delete-service-btn-${service.id}`}
-                            onClick={() => onDeleteService(service.id)}
-                            className="p-1 hover:bg-red-950/20 text-slate-400 hover:text-red-400 rounded transition"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
+        <AdminServices theme={theme} onServicesChanged={onServicesChanged} />
       )}
+
+      {activeTab === "ads" && <AdminAds theme={theme} />}
 
       {/* 2.5 ACCOUNTS TAB */}
       {activeTab === "accounts" && (
@@ -1134,7 +765,7 @@ export default function AdminPanel({
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Create Account Form Column */}
             <div className={`p-6 border rounded-2xl lg:col-span-1 transition-all ${
-              isCyber ? "bg-[#060F25] border-sky-900/40 text-slate-350" : "bg-white border-neutral-200 text-neutral-700"
+              isCyber ? "bg-[#060F25] border-[#25262c]/40 text-slate-350" : "bg-white border-neutral-200 text-neutral-700"
             }`}>
               <div className="flex items-center gap-2 mb-4">
                 <Sparkles size={16} className="text-sky-400 animate-pulse" />
@@ -1182,7 +813,7 @@ export default function AdminPanel({
                     onChange={(e) => setNewAccName(e.target.value)}
                     placeholder="Например: Иван Иванов"
                     className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
-                      isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+                      isCyber ? "bg-[#030614] border-[#25262c] text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
                     }`}
                   />
                 </div>
@@ -1196,7 +827,7 @@ export default function AdminPanel({
                     onChange={(e) => setNewAccEmail(e.target.value)}
                     placeholder="client@mail.ru"
                     className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
-                      isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+                      isCyber ? "bg-[#030614] border-[#25262c] text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
                     }`}
                   />
                 </div>
@@ -1207,7 +838,7 @@ export default function AdminPanel({
                     value={newAccRole}
                     onChange={(e) => setNewAccRole(e.target.value as any)}
                     className={`w-full p-2.5 text-xs rounded-xl outline-none border ${
-                      isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+                      isCyber ? "bg-[#030614] border-[#25262c] text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
                     }`}
                   >
                     <option value="client">Клиент (Личный кабинет покупателя)</option>
@@ -1225,7 +856,7 @@ export default function AdminPanel({
                       value={newAccPassword}
                       placeholder="Нажмите 'Сгенерировать'"
                       className={`w-full p-2.5 text-xs rounded-xl outline-none font-mono border ${
-                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+                        isCyber ? "bg-[#030614] border-[#25262c] text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
                       }`}
                     />
                     <button
@@ -1268,7 +899,7 @@ export default function AdminPanel({
 
             {/* List Registered Users Column */}
             <div className={`p-6 border rounded-2xl lg:col-span-2 transition-all ${
-              isCyber ? "bg-[#060F25] border-sky-900/40 text-slate-350" : "bg-white border-neutral-200 text-neutral-700"
+              isCyber ? "bg-[#060F25] border-[#25262c]/40 text-slate-350" : "bg-white border-neutral-200 text-neutral-700"
             }`}>
               <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6">
                 <div>
@@ -1308,7 +939,7 @@ export default function AdminPanel({
                             <span className={`px-2 py-0.5 rounded text-[9px] uppercase tracking-wider font-bold ${
                               usr.role === "admin" 
                                 ? "bg-red-500/10 text-red-400 border border-red-500/20" 
-                                : "bg-sky-500/10 text-sky-450 border border-sky-500/20"
+                                : "bg-sky-500/10 text-sky-450 border border-neutral-500/20"
                             }`}>
                               {usr.role === "admin" ? "Админ" : "Клиент"}
                             </span>
@@ -1360,7 +991,7 @@ export default function AdminPanel({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Telegram Setup */}
             <div className={`p-6 border rounded-2xl transition-all ${
-              isCyber ? "bg-[#060F25] border-sky-900/40 text-slate-350" : "bg-white border-neutral-200 text-neutral-700"
+              isCyber ? "bg-[#060F25] border-[#25262c]/40 text-slate-350" : "bg-white border-neutral-200 text-neutral-700"
             }`}>
               <div className="flex items-center gap-2 mb-4">
                 <Bell size={18} className="text-sky-450" />
@@ -1397,7 +1028,7 @@ export default function AdminPanel({
                       onChange={(e) => setSettings({ ...settings, telegram_bot_token: e.target.value })}
                       placeholder="5593810293:AAEy... (получите у @BotFather)"
                       className={`w-full p-2.5 text-xs rounded-xl outline-none border font-mono ${
-                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+                        isCyber ? "bg-[#030614] border-[#25262c] text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
                       }`}
                     />
                   </div>
@@ -1410,7 +1041,7 @@ export default function AdminPanel({
                       onChange={(e) => setSettings({ ...settings, telegram_chat_id: e.target.value })}
                       placeholder="-1001859302948 или 6948204"
                       className={`w-full p-2.5 text-xs rounded-xl outline-none border font-mono ${
-                        isCyber ? "bg-[#030614] border-sky-850 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+                        isCyber ? "bg-[#030614] border-[#25262c] text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
                       }`}
                     />
                   </div>
@@ -1452,7 +1083,7 @@ export default function AdminPanel({
 
             {/* Payment Gateways Setup */}
             <div className={`p-6 border rounded-2xl transition-all ${
-              isCyber ? "bg-[#060F25] border-sky-900/40 text-slate-350" : "bg-white border-neutral-200 text-neutral-700"
+              isCyber ? "bg-[#060F25] border-[#25262c]/40 text-slate-350" : "bg-white border-neutral-200 text-neutral-700"
             }`}>
               <div className="flex items-center gap-2 mb-4">
                 <CreditCard size={18} className="text-sky-450" />
@@ -1469,7 +1100,7 @@ export default function AdminPanel({
               ) : (
                 <div className="space-y-6">
                   {gateways.length === 0 && (
-                    <div className="text-center py-10 border border-dashed border-neutral-300 rounded-2xl text-xs text-neutral-500">
+                    <div className="text-center py-10 border border-neutral-300 rounded-2xl text-xs text-neutral-500">
                       Конфигурация ЮKassa не найдена в базе данных. Пожалуйста, обратитесь к системному администратору.
                     </div>
                   )}
@@ -1550,7 +1181,7 @@ export default function AdminPanel({
             </div>
 
               {/* Verified badge + image */}
-              <div className="mt-6 p-4 rounded-xl border border-sky-950/45 bg-[#030614]/80 flex flex-col sm:flex-row items-center gap-4 text-xs">
+              <div className="mt-6 p-4 rounded-xl border border-[#25262c]/45 bg-[#030614]/80 flex flex-col sm:flex-row items-center gap-4 text-xs">
                 <img 
                   src="/src/assets/images/yoomoney_badge_1781080323691.png" 
                   alt="Интегрированная касса"
@@ -1577,7 +1208,7 @@ export default function AdminPanel({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Studio Info Section */}
             <div className={`p-6 rounded-3xl border ${
-              isCyber ? "bg-[#091129]/95 border-[#152960]/80 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+              isCyber ? "bg-[#091129]/95 border-[#25262c] text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
             }`}>
               <div className="flex items-center gap-3 mb-6">
                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isCyber ? "bg-sky-500/10 text-sky-400" : "bg-neutral-100 text-neutral-800"}`}>
@@ -1597,7 +1228,7 @@ export default function AdminPanel({
                     value={settings.studio_name}
                     onChange={(e) => setSettings({ ...settings, studio_name: e.target.value })}
                     className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
-                      isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                      isCyber ? "bg-[#030614] border-[#25262c]/50 text-white focus:border-neutral-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
                     }`}
                   />
                 </div>
@@ -1608,7 +1239,7 @@ export default function AdminPanel({
                     value={settings.studio_address}
                     onChange={(e) => setSettings({ ...settings, studio_address: e.target.value })}
                     className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
-                      isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                      isCyber ? "bg-[#030614] border-[#25262c]/50 text-white focus:border-neutral-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
                     }`}
                   />
                 </div>
@@ -1620,7 +1251,7 @@ export default function AdminPanel({
                       value={settings.studio_email}
                       onChange={(e) => setSettings({ ...settings, studio_email: e.target.value })}
                       className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
-                        isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                        isCyber ? "bg-[#030614] border-[#25262c]/50 text-white focus:border-neutral-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
                       }`}
                     />
                   </div>
@@ -1631,7 +1262,7 @@ export default function AdminPanel({
                       value={settings.studio_phone}
                       onChange={(e) => setSettings({ ...settings, studio_phone: e.target.value })}
                       className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
-                        isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                        isCyber ? "bg-[#030614] border-[#25262c]/50 text-white focus:border-neutral-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
                       }`}
                     />
                   </div>
@@ -1643,7 +1274,7 @@ export default function AdminPanel({
                     value={settings.studio_infrastructure_title || ""}
                     onChange={(e) => setSettings({ ...settings, studio_infrastructure_title: e.target.value })}
                     className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
-                      isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                      isCyber ? "bg-[#030614] border-[#25262c]/50 text-white focus:border-neutral-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
                     }`}
                   />
                 </div>
@@ -1654,7 +1285,7 @@ export default function AdminPanel({
                     rows={3}
                     onChange={(e) => setSettings({ ...settings, studio_infrastructure_desc: e.target.value })}
                     className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
-                      isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                      isCyber ? "bg-[#030614] border-[#25262c]/50 text-white focus:border-neutral-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
                     }`}
                   />
                 </div>
@@ -1663,7 +1294,7 @@ export default function AdminPanel({
 
             {/* Telegram and Connectivity Section */}
             <div className={`p-6 rounded-3xl border ${
-              isCyber ? "bg-[#091129]/95 border-[#152960]/80 text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+              isCyber ? "bg-[#091129]/95 border-[#25262c] text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
             }`}>
               <div className="flex items-center gap-3 mb-6">
                 <div className={`w-10 h-10 rounded-xl flex items-center justify-center ${isCyber ? "bg-sky-500/10 text-sky-400" : "bg-neutral-100 text-neutral-800"}`}>
@@ -1676,7 +1307,7 @@ export default function AdminPanel({
               </div>
 
               <div className="space-y-4">
-                 <div className="flex items-center justify-between p-3 rounded-xl border border-dashed border-neutral-200 mb-2">
+                 <div className="flex items-center justify-between p-3 rounded-xl border border-neutral-200 mb-2">
                   <span className="text-xs font-bold">Активность бота</span>
                     <button
                       onClick={() => setSettings({ ...settings, telegram_enabled: !settings.telegram_enabled })}
@@ -1696,7 +1327,7 @@ export default function AdminPanel({
                     onChange={(e) => setSettings({ ...settings, telegram_api_base: e.target.value })}
                     placeholder="https://api.telegram.org"
                     className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
-                        isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                        isCyber ? "bg-[#030614] border-[#25262c]/50 text-white focus:border-neutral-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
                     }`}
                   />
                   <p className="text-[9px] text-neutral-500 mt-1 leading-normal italic">
@@ -1712,7 +1343,7 @@ export default function AdminPanel({
                       value={settings.telegram_bot_token}
                       onChange={(e) => setSettings({ ...settings, telegram_bot_token: e.target.value })}
                       className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
-                        isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                        isCyber ? "bg-[#030614] border-[#25262c]/50 text-white focus:border-neutral-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
                       }`}
                     />
                   </div>
@@ -1723,7 +1354,7 @@ export default function AdminPanel({
                       value={settings.telegram_chat_id}
                       onChange={(e) => setSettings({ ...settings, telegram_chat_id: e.target.value })}
                       className={`w-full p-2.5 text-xs rounded-xl border font-mono outline-none ${
-                        isCyber ? "bg-[#030614] border-sky-900/50 text-white focus:border-sky-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
+                        isCyber ? "bg-[#030614] border-[#25262c]/50 text-white focus:border-neutral-500" : "bg-white border-neutral-200 text-neutral-900 focus:border-neutral-400"
                       }`}
                     />
                   </div>
@@ -1742,13 +1373,13 @@ export default function AdminPanel({
             </div>
           </div>
 
-          <div className="flex justify-between items-center pt-4 border-t border-sky-500/10 mt-6">
+          <div className="flex justify-between items-center pt-4 border-t border-neutral-500/10 mt-6">
             <div className="flex gap-4">
               <button
                 type="button"
                 onClick={handleExportData}
                 className={`px-6 py-3 rounded-2xl font-bold flex items-center gap-2 text-sm transition select-none ${
-                  isCyber ? "bg-[#060D25] border border-sky-900 text-sky-400 hover:bg-sky-900/30" : "bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50"
+                  isCyber ? "bg-[#060D25] border border-[#25262c] text-sky-400 hover:bg-sky-900/30" : "bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50"
                 }`}
               >
                 <Download size={16} /> Экспорт всех данных
@@ -1756,7 +1387,7 @@ export default function AdminPanel({
               
               <label 
                 className={`px-6 py-3 rounded-2xl font-bold flex items-center gap-2 text-sm transition cursor-pointer select-none ${
-                  isCyber ? "bg-[#060D25] border border-sky-900 text-sky-400 hover:bg-sky-900/30" : "bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50"
+                  isCyber ? "bg-[#060D25] border border-[#25262c] text-sky-400 hover:bg-sky-900/30" : "bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-50"
                 }`}
               >
                 <Upload size={16} /> Импорт данных (JSON)

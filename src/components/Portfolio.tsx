@@ -133,7 +133,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
             ? "bg-[#060D25] border-[#1C2C5E] text-white" 
             : "bg-white border-neutral-250 text-[#1A1A1A]"
         }`} id="add-portfolio-box">
-          <h3 className={`text-base font-bold mb-4 border-b pb-2 ${isCyber ? "text-white border-[#152458]" : "text-[#1A1A1A] border-neutral-100"}`}>
+          <h3 className={`text-base font-bold mb-4 border-b pb-2 ${isCyber ? "text-white border-[#25262c]" : "text-[#1A1A1A] border-neutral-100"}`}>
             {editingProjectId ? "Редактировать работу" : "Новая работа в портфолио"}
           </h3>
           
@@ -154,7 +154,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                   onChange={(e) => setTitle(e.target.value)}
                   className={`w-full border rounded-xl px-3 py-2.5 outline-none transition ${
                     isCyber 
-                      ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-sky-500/50" 
+                      ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-neutral-500/50" 
                       : "bg-neutral-50 border-neutral-200 text-[#1A1A1A] focus:border-neutral-400"
                   }`}
                   placeholder="CRM аналитического учета"
@@ -169,7 +169,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                   onChange={(e) => setCategory(e.target.value)}
                   className={`w-full border rounded-xl px-3 py-2.5 outline-none cursor-pointer transition ${
                     isCyber 
-                      ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-sky-500/50" 
+                      ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-neutral-500/50" 
                       : "bg-neutral-50 border-neutral-200 text-[#1A1A1A] focus:border-neutral-400"
                   }`}
                 >
@@ -190,7 +190,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                   onChange={(e) => setImageUrl(e.target.value)}
                   className={`w-full border rounded-xl px-3 py-2.5 outline-none font-mono transition ${
                     isCyber 
-                      ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-sky-500/50" 
+                      ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-neutral-500/50" 
                       : "bg-neutral-50 border-neutral-200 text-[#1A1A1A] focus:border-neutral-400"
                   }`}
                   placeholder="https://images.unsplash.com/..."
@@ -206,7 +206,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                   onChange={(e) => setClientName(e.target.value)}
                   className={`w-full border rounded-xl px-3 py-2.5 outline-none transition ${
                     isCyber 
-                      ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-sky-500/50" 
+                      ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-neutral-500/50" 
                       : "bg-neutral-50 border-neutral-200 text-[#1A1A1A] focus:border-neutral-400"
                   }`}
                   placeholder="ООО ФармСоюз"
@@ -222,7 +222,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                 onChange={(e) => setLink(e.target.value)}
                 className={`w-full border rounded-xl px-3 py-2.5 outline-none font-mono transition ${
                   isCyber 
-                    ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-sky-500/50" 
+                    ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-neutral-500/50" 
                     : "bg-neutral-50 border-neutral-200 text-[#1A1A1A] focus:border-neutral-400"
                 }`}
                 placeholder="https://farmsoyuz.ru"
@@ -237,7 +237,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                 rows={3}
                 className={`w-full border rounded-xl px-3 py-2.5 outline-none transition ${
                   isCyber 
-                    ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-sky-500/50" 
+                    ? "bg-[#04081B] border-[#1C2C5E] text-white focus:border-neutral-500/50" 
                     : "bg-neutral-50 border-neutral-200 text-[#1A1A1A] focus:border-neutral-400"
                 }`}
                 placeholder="Проектирование архитектуры базы данных, адаптация панели CRM..."
@@ -294,7 +294,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                   ? "bg-sky-600 text-white shadow-[0_0_15px_rgba(56,189,248,0.4)]"
                   : "bg-[#1A1A1A] text-white shadow-xs"
                 : isCyber 
-                  ? "bg-[#060D26]/80 text-slate-400 hover:text-sky-400 border border-[#1E2E6E]/60 hover:border-sky-500/40" 
+                  ? "bg-[#060D26]/80 text-slate-400 hover:text-sky-400 border border-[#1E2E6E]/60 hover:border-neutral-500/40" 
                   : "bg-white text-neutral-500 hover:text-[#1A1A1A] border border-neutral-200"
             }`}
           >
@@ -325,7 +325,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                 id={`portfolio-card-${project.id}`}
                 className={`border rounded-3xl overflow-hidden group flex flex-col justify-between ${
                   isCyber 
-                    ? "bg-gradient-to-b from-[#091129]/95 to-[#050a1b]/95 border-[#152960]/80 text-white hover:border-sky-500 hover:shadow-[0_0_30px_rgba(56,189,248,0.12)] transition-colors duration-500 hover:-translate-y-1" 
+                    ? "bg-gradient-to-b from-[#091129]/95 to-[#050a1b]/95 border-[#25262c] text-white hover:border-neutral-500 hover:shadow-[0_0_30px_rgba(56,189,248,0.12)] transition-colors duration-500 hover:-translate-y-1" 
                     : "bg-white border-neutral-200 text-[#1A1A1A] hover:border-neutral-400 hover:shadow-md transition-all duration-500 hover:-translate-y-1"
                 }`}
               >
@@ -337,7 +337,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                     referrerPolicy="no-referrer"
                     className="object-cover w-full h-full transition duration-500 group-hover:scale-[1.03]"
                   />
-                  <span className={`absolute top-3 left-3 text-[9px] font-mono uppercase px-2 py-1 rounded-md font-bold border ${isCyber ? "bg-[#091535] text-sky-400 border-sky-500/20" : "bg-white text-neutral-850 border-neutral-200"}`}>
+                  <span className={`absolute top-3 left-3 text-[9px] font-mono uppercase px-2 py-1 rounded-md font-bold border ${isCyber ? "bg-[#091535] text-sky-400 border-neutral-500/20" : "bg-white text-neutral-850 border-neutral-200"}`}>
                     {project.category}
                   </span>
                 </div>
@@ -376,7 +376,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                   <div className="flex gap-2">
                     <button
                       onClick={() => handleOpenEdit(project)}
-                      className={`p-2 rounded-xl transition cursor-pointer border ${isCyber ? "bg-[#081230] text-slate-400 hover:text-sky-400 border-[#152862] hover:bg-sky-900/20" : "p-2 text-neutral-450 hover:text-sky-500 bg-neutral-50 hover:bg-sky-50 border border-neutral-150"}`}
+                      className={`p-2 rounded-xl transition cursor-pointer border ${isCyber ? "bg-[#081230] text-slate-400 hover:text-sky-400 border-[#25262c] hover:bg-sky-900/20" : "p-2 text-neutral-450 hover:text-sky-500 bg-neutral-50 hover:bg-sky-50 border border-neutral-150"}`}
                       title="Редактировать работу"
                     >
                       <Edit size={13} />
@@ -384,7 +384,7 @@ export default function Portfolio({ projects, user, onAddProject, onDeleteProjec
                     <button
                       id={`btn-delete-portfolio-${project.id}`}
                       onClick={() => onDeleteProject(project.id)}
-                      className={`p-2 rounded-xl transition cursor-pointer border ${isCyber ? "bg-[#081230] text-slate-400 hover:text-red-400 border-[#152862] hover:bg-red-950/20" : "p-2 text-neutral-450 hover:text-red-500 bg-neutral-50 hover:bg-red-50 border border-neutral-150"}`}
+                      className={`p-2 rounded-xl transition cursor-pointer border ${isCyber ? "bg-[#081230] text-slate-400 hover:text-red-400 border-[#25262c] hover:bg-red-950/20" : "p-2 text-neutral-450 hover:text-red-500 bg-neutral-50 hover:bg-red-50 border border-neutral-150"}`}
                       title="Удалить работу"
                     >
                       <Trash2 size={13} />

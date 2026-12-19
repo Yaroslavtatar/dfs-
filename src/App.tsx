@@ -7,6 +7,7 @@ import AdminPanel from "./components/AdminPanel";
 import Auth from "./components/Auth";
 import Footer from "./components/Footer";
 import TechStack from "./components/TechStack";
+import AdsPage from "./components/AdsPage";
 import { Service, Order, Notification, PortfolioProject, User } from "./types";
 import { 
   LogOut, LayoutDashboard, Briefcase, Database, Sparkles, 
@@ -430,68 +431,6 @@ function AppContent() {
     }
   };
 
-  // Admin: add service in catalog
-  const handleAddService = async (newService: Omit<Service, "id">) => {
-    if (!token) return;
-
-    const res = await fetch("/api/services", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-auth-token": token
-      },
-      body: JSON.stringify(newService)
-    });
-
-    if (res.ok) {
-      await loadPublicData();
-    } else {
-      const data = await res.json();
-      throw new Error(data.error || "Ошибка добавления услуги");
-    }
-  };
-
-  // Admin: edit service description or price
-  const handleEditService = async (id: number, updatedService: Omit<Service, "id">) => {
-    if (!token) return;
-
-    const res = await fetch(`/api/services/${id}`, {
-      method: "PUT",
-      headers: {
-        "Content-Type": "application/json",
-        "x-auth-token": token
-      },
-      body: JSON.stringify(updatedService)
-    });
-
-    if (res.ok) {
-      await loadPublicData();
-    } else {
-      const data = await res.json();
-      throw new Error(data.error || "Ошибка изменения услуги");
-    }
-  };
-
-  // Admin: delete service from catalog
-  const handleDeleteService = async (id: number) => {
-    if (!token) return;
-
-    const confirmed = window.confirm("Вы уверены, что хотите удалить эту услугу из каталога?");
-    if (!confirmed) return;
-
-    try {
-      const res = await fetch(`/api/services/${id}`, {
-        method: "DELETE",
-        headers: { "x-auth-token": token }
-      });
-      if (res.ok) {
-        await loadPublicData();
-      }
-    } catch (e) {
-      alert("Не удалось удалить услугу");
-    }
-  };
-
   // Admin: add work in portfolio
   const handleAddPortfolioProject = async (project: Omit<PortfolioProject, "id" | "created_at">) => {
     if (!token) return;
@@ -602,6 +541,17 @@ function AppContent() {
                 Портфолио
               </button>
               <button
+                onClick={() => navigate("/ads")}
+                id="nav-ads"
+                className={`text-[13px] font-medium transition cursor-pointer ${
+                  activePage === "ads" 
+                    ? "text-white font-semibold"
+                    : "text-[#8a95a5] hover:text-white"
+                }`}
+              >
+                Реклама
+              </button>
+              <button
                 onClick={() => navigate("/cabinet")}
                 className={`text-[13px] font-medium transition cursor-pointer ${
                   activePage === "cabinet" 
@@ -680,7 +630,7 @@ function AppContent() {
 
         {/* Mobile quick-bar navigation */}
         <div className={`flex md:hidden border-t transition-all overflow-x-auto ${
-          theme === "cyber" ? "border-[#152758] bg-[#040817]" : "border-neutral-200 bg-white"
+          theme === "cyber" ? "border-[#25262c] bg-[#040817]" : "border-neutral-200 bg-white"
         }`} id="mobile-nav">
           <button
             onClick={() => navigate("/")}
@@ -701,6 +651,16 @@ function AppContent() {
             }`}
           >
             Портфолио
+          </button>
+          <button
+            onClick={() => navigate("/ads")}
+            className={`flex-none px-4 py-3 text-center text-xs font-semibold transition cursor-pointer ${
+              activePage === "ads" 
+                ? theme === "cyber" ? "text-white font-bold" : "text-[#E30613] font-bold"
+                : "text-neutral-400"
+            }`}
+          >
+            Реклама
           </button>
           <button
             onClick={() => navigate("/cabinet")}
@@ -740,7 +700,7 @@ function AppContent() {
               >
                   <div className={`relative overflow-hidden py-16 sm:py-24 border-b transition-colors duration-500 ${
                     theme === "cyber" 
-                      ? "bg-gradient-to-b from-[#08153A]/30 via-transparent to-transparent border-[#152758]/50" 
+                      ? "bg-gradient-to-b from-[#08153A]/30 via-transparent to-transparent border-[#25262c]" 
                       : "bg-white border-b border-neutral-200"
                   }`} id="hero-banner">
                     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
@@ -793,7 +753,7 @@ function AppContent() {
                       </div>
 
                       <div className={`mt-16 text-center text-xs border-t py-4 max-w-lg mx-auto ${
-                        theme === "cyber" ? "border-[#152758]/55 text-slate-400" : "border-neutral-200 text-neutral-500"
+                        theme === "cyber" ? "border-[#25262c] text-slate-400" : "border-neutral-200 text-neutral-500"
                       }`}>
                         Веб-студия CRYTEAM проектирует индивидуальные продукты под требования современной розницы, логистики и интеллектуального менеджмента.
                       </div>
@@ -858,9 +818,7 @@ function AppContent() {
                         services={services}
                         portfolioProjects={portfolioProjects}
                         onUpdateOrderStatus={handleUpdateOrderStatus}
-                        onAddService={handleAddService}
-                        onEditService={handleEditService}
-                        onDeleteService={handleDeleteService}
+                        onServicesChanged={loadPublicData}
                         theme={theme}
                       />
                     ) : (
@@ -887,6 +845,17 @@ function AppContent() {
                       />
                     </div>
                   )}
+                </motion.div>
+              } />
+
+              <Route path="/ads" element={
+                <motion.div
+                  initial={{ opacity: 0, y: 15 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: -15 }}
+                  transition={{ duration: 0.3, ease: "easeInOut" }}
+                >
+                  <AdsPage theme={theme} />
                 </motion.div>
               } />
 

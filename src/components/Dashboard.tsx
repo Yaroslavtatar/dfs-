@@ -36,7 +36,7 @@ const DONE_STATUSES: Order["status"][] = ["completed", "delivered"];
 function toneClasses(tone: StatusMeta["tone"], dark: boolean): string {
   if (dark) {
     switch (tone) {
-      case "info": return "bg-sky-500/10 text-sky-300 border-sky-500/25";
+      case "info": return "bg-sky-500/10 text-sky-300 border-neutral-500/25";
       case "warning": return "bg-amber-500/10 text-amber-300 border-amber-500/25";
       case "success": return "bg-emerald-500/10 text-emerald-300 border-emerald-500/25";
       case "danger": return "bg-red-500/10 text-red-300 border-red-500/25";
@@ -44,7 +44,7 @@ function toneClasses(tone: StatusMeta["tone"], dark: boolean): string {
     }
   }
   switch (tone) {
-    case "info": return "bg-sky-50 text-sky-700 border-sky-200";
+    case "info": return "bg-sky-50 text-sky-700 border-neutral-500";
     case "warning": return "bg-amber-50 text-amber-800 border-amber-200";
     case "success": return "bg-emerald-50 text-emerald-700 border-emerald-200";
     case "danger": return "bg-red-50 text-red-700 border-red-200";
@@ -83,7 +83,7 @@ function ProgressBar({ value, dark, tone }: { value: number; dark: boolean; tone
 function StatusTimeline({ status, dark }: { status: Order["status"]; dark: boolean }) {
   const current = getStatusStep(status);
   const finished = status === "delivered";
-  const accent = dark ? "bg-sky-500 border-sky-500" : "bg-neutral-900 border-neutral-900";
+  const accent = dark ? "bg-sky-500 border-neutral-500" : "bg-neutral-900 border-neutral-900";
   const accentText = dark ? "text-sky-300" : "text-neutral-900";
   const idleCircle = dark ? "bg-[#17181c] border-[#3a3c46] text-neutral-500" : "bg-white border-neutral-300 text-neutral-400";
   const idleLine = dark ? "bg-[#25262c]" : "bg-neutral-200";
@@ -101,7 +101,7 @@ function StatusTimeline({ status, dark }: { status: Order["status"]; dark: boole
               )}
               <span
                 className={`relative z-10 w-6 h-6 rounded-full border-2 flex items-center justify-center text-[10px] font-bold ${
-                  done ? `${accent} text-white` : active ? `${dark ? "bg-[#17181c] border-sky-500 text-sky-300" : "bg-white border-neutral-900 text-neutral-900"} ring-4 ${dark ? "ring-sky-500/15" : "ring-neutral-900/10"}` : idleCircle
+                  done ? `${accent} text-white` : active ? `${dark ? "bg-[#17181c] border-neutral-500 text-sky-300" : "bg-white border-neutral-900 text-neutral-900"} ring-4 ${dark ? "ring-neutral-500/15" : "ring-neutral-900/10"}` : idleCircle
                 }`}
               >
                 {done ? <Check size={12} strokeWidth={3} /> : i + 1}
@@ -149,9 +149,9 @@ export default function Dashboard({
     rowHover: dark ? "hover:bg-[#1e1f25]" : "hover:bg-neutral-50",
     primary: dark ? "bg-sky-600 hover:bg-sky-500 text-white" : "bg-[#1A1A1A] hover:bg-[#2A2A2A] text-white",
     ghost: dark ? "border-[#2f3139] text-neutral-200 hover:bg-[#1e1f25]" : "border-neutral-200 text-neutral-700 hover:bg-neutral-50",
-    tabOn: dark ? "text-white border-sky-500" : "text-neutral-900 border-neutral-900",
+    tabOn: dark ? "text-white border-neutral-500" : "text-neutral-900 border-neutral-900",
     tabOff: dark ? "text-neutral-400 hover:text-neutral-200 border-transparent" : "text-neutral-500 hover:text-neutral-800 border-transparent",
-    chipOn: dark ? "bg-sky-500/15 text-sky-300 border-sky-500/30" : "bg-neutral-900 text-white border-neutral-900",
+    chipOn: dark ? "bg-sky-500/15 text-sky-300 border-neutral-500/30" : "bg-neutral-900 text-white border-neutral-900",
     chipOff: dark ? "border-[#2f3139] text-neutral-400 hover:text-neutral-200" : "border-neutral-200 text-neutral-500 hover:text-neutral-800",
   };
 

@@ -14,6 +14,8 @@ export interface Service {
   category: string;
   delivery_days: number;
   price_type?: 'price' | 'budget';
+  /** 0 — услуга скрыта из публичного каталога, но не удалена */
+  is_active?: number;
 }
 
 export interface Order {
@@ -61,4 +63,51 @@ export interface PaymentGateway {
   api_key?: string;
   provider: 'yookassa' | 'robokassa' | 'manual' | 'crypto';
   description?: string;
+}
+
+export type TechCategory = 'frontend' | 'backend' | 'db' | 'sec' | 'other';
+
+export interface Technology {
+  id: number;
+  name: string;
+  category: TechCategory;
+  version: string;
+  description: string;
+  icon: string;
+  sort_order: number;
+  is_visible: number;
+}
+
+export type AdProvider = 'adfox' | 'yandex_rsya' | 'custom_code' | 'direct';
+
+export interface AdConfig {
+  // adfox
+  owner_id?: string;
+  p1?: string;
+  p2?: string;
+  // yandex_rsya
+  block_id?: string;
+  // custom_code
+  html?: string;
+  // adfox / yandex_rsya / custom_code
+  height?: number;
+  // direct
+  title?: string;
+  text?: string;
+  image_url?: string;
+  link?: string;
+  advertiser?: string;
+  erid?: string;
+  button_text?: string;
+  start_date?: string;
+  end_date?: string;
+}
+
+export interface AdIntegration {
+  id: number;
+  provider: AdProvider;
+  name: string;
+  is_enabled: boolean;
+  config: AdConfig;
+  created_at?: string;
 }

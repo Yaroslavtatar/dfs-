@@ -19,7 +19,9 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
   const [agreed, setAgreed] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
-  const categories = ["Все", "Разработка", "Поддержка", "Маркетинг"];
+  // Категории строим из самих услуг: новые категории из админки появляются в фильтре автоматически
+  const categories = ["Все", ...Array.from(new Set(["Разработка", "Поддержка", "Маркетинг", ...services.map(s => s.category)]))
+    .filter(cat => services.some(s => s.category === cat))];
 
   const isCyber = theme === "cyber";
 
@@ -77,7 +79,7 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
               onClick={() => setActiveCategory(cat)}
               className={`pb-3 text-xs sm:text-sm font-medium border-b-2 transition cursor-pointer ${
                 activeCategory === cat
-                  ? "border-sky-500 text-white font-bold"
+                  ? "border-neutral-500 text-white font-bold"
                   : "border-transparent text-[#8a95a5] hover:text-white"
               }`}
             >
@@ -88,7 +90,7 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
       </div>
 
       {filteredServices.length === 0 ? (
-        <div className="text-center py-16 rounded border border-dashed border-[#242d3d] bg-[#181c28]">
+        <div className="text-center py-16 rounded border border-[#242d3d] bg-[#181c28]">
           <p className="text-[#8a95a5] text-xs sm:text-sm">Услуги в выбранной категории временно отсутствуют.</p>
         </div>
       ) : (
@@ -107,7 +109,7 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
                     onNavigateToAuth();
                   }
                 }}
-                className="selectel-card border border-dashed border-[#242d3d] rounded-lg p-5 bg-[#181c28] flex flex-col justify-between hover:border-sky-500 hover:bg-[#1c2232] transition duration-200 cursor-pointer relative group-card group"
+                className="selectel-card border border-[#242d3d] rounded-lg p-5 bg-[#181c28] flex flex-col justify-between hover:border-neutral-500 hover:bg-[#1c2232] transition duration-200 cursor-pointer relative group-card group"
               >
                 {/* Micro Category Tag on top right */}
                 <div className="absolute top-4 right-4 text-[10px] uppercase font-mono tracking-widest text-[#8a95a5]">
@@ -149,12 +151,12 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
                 <div className="mt-4 flex items-center justify-between">
                   {user ? (
                     user.role === "admin" ? (
-                      <div className="text-[10px] font-semibold text-sky-400 bg-sky-950/20 border border-sky-900/30 px-2 py-0.5 rounded">
+                      <div className="text-[10px] font-semibold text-sky-400 bg-sky-950/20 border border-[#25262c]/30 px-2 py-0.5 rounded">
                         Кабинет Администратора
                       </div>
                     ) : (
                       <div className="flex items-center gap-2">
-                        <div className="w-5 h-5 rounded border border-neutral-700 group-hover:border-sky-500 group-hover:text-sky-400 group-hover:bg-sky-500/10 flex items-center justify-center text-[#8a95a5] transition shrink-0">
+                        <div className="w-5 h-5 rounded border border-neutral-700 group-hover:border-neutral-500 group-hover:text-sky-400 group-hover:bg-sky-500/10 flex items-center justify-center text-[#8a95a5] transition shrink-0">
                           {isOrderingThis ? (
                             <Loader2 size={10} className="animate-spin text-sky-400" />
                           ) : (
@@ -168,7 +170,7 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
                     )
                   ) : (
                     <div className="flex items-center gap-2">
-                      <div className="w-5 h-5 rounded border border-neutral-700 group-hover:border-sky-500 group-hover:text-sky-400 group-hover:bg-sky-500/10 flex items-center justify-center text-[#8a95a5] transition shrink-0">
+                      <div className="w-5 h-5 rounded border border-neutral-700 group-hover:border-neutral-500 group-hover:text-sky-400 group-hover:bg-sky-500/10 flex items-center justify-center text-[#8a95a5] transition shrink-0">
                         <Plus size={10} />
                       </div>
                       <span className="text-[11px] font-semibold text-[#8a95a5] group-hover:text-white transition flex items-center gap-1">
@@ -198,7 +200,7 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
                 category: "Разработка"
               } as Service);
             }}
-            className="selectel-card border border-dashed border-sky-900/50 rounded-lg p-5 bg-[#0A1020] flex flex-col justify-between hover:border-sky-400 transition duration-200 cursor-pointer relative group-card group"
+            className="selectel-card border border-[#25262c]/50 rounded-lg p-5 bg-[#0A1020] flex flex-col justify-between hover:border-neutral-500 transition duration-200 cursor-pointer relative group-card group"
           >
             <div className="absolute top-4 right-4 text-[10px] uppercase font-mono tracking-widest text-[#8a95a5]">
               Индивидуально
@@ -220,7 +222,7 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
               </div>
             </div>
             <div className="mt-4 flex items-center gap-2">
-              <div className="w-5 h-5 rounded border border-neutral-700 group-hover:border-sky-500 group-hover:text-sky-400 group-hover:bg-sky-500/10 flex items-center justify-center text-[#8a95a5] transition shrink-0">
+              <div className="w-5 h-5 rounded border border-neutral-700 group-hover:border-neutral-500 group-hover:text-sky-400 group-hover:bg-sky-500/10 flex items-center justify-center text-[#8a95a5] transition shrink-0">
                 <MessageSquare size={10} />
               </div>
               <span className="text-[11px] font-semibold text-[#8a95a5] group-hover:text-white transition">
@@ -267,12 +269,12 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
                       type="text"
                       value={contactInfo}
                       onChange={(e) => setContactInfo(e.target.value)}
-                      className="w-full bg-[#181c28] border border-[#242d3d] text-white text-sm rounded-lg p-3 outline-none focus:border-sky-500 transition"
+                      className="w-full bg-[#181c28] border border-[#242d3d] text-white text-sm rounded-lg p-3 outline-none focus:border-neutral-500 transition"
                       placeholder="@username или номер"
                     />
                   </div>
 
-                  <div className="p-4 rounded-xl bg-sky-950/20 border border-sky-900/40 text-xs text-sky-200">
+                  <div className="p-4 rounded-xl bg-sky-950/20 border border-[#25262c]/40 text-xs text-sky-200">
                     <div className="flex items-center gap-2 mb-2">
                       <ShieldCheck size={14} className="text-sky-400" />
                       <span className="font-bold">Договор и оплата</span>
@@ -285,7 +287,7 @@ export default function Catalog({ services, user, onOrder, onNavigateToAuth, loa
                   <label className="flex items-start gap-3 cursor-pointer group">
                     <div className="mt-0.5 relative flex items-center justify-center">
                       <input type="checkbox" className="peer sr-only" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-                      <div className="w-5 h-5 rounded border border-[#242d3d] bg-[#181c28] peer-checked:bg-sky-500 peer-checked:border-sky-500 transition flex items-center justify-center">
+                      <div className="w-5 h-5 rounded border border-[#242d3d] bg-[#181c28] peer-checked:bg-sky-500 peer-checked:border-neutral-500 transition flex items-center justify-center">
                          {agreed && <Check size={12} className="text-white" />}
                       </div>
                     </div>
