@@ -57,7 +57,7 @@ import { infoRouter } from "./src/routes/info";
 
 // Initialize express app
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json());
 
@@ -65,7 +65,7 @@ app.use(express.json());
 app.use("/api", infoRouter);
 
 // Initialize SQLite database
-const db = new Database("cryteam.db");
+const db = new Database(process.env.DB_PATH || "cryteam.db");
 
 // Enable foreign keys
 db.pragma("foreign_keys = ON");
