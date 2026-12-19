@@ -1,4 +1,5 @@
 import express from "express";
+import rateLimit from "express-rate-limit";
 import path from "path";
 import Database from "better-sqlite3";
 import crypto from "crypto";
@@ -59,7 +60,20 @@ import { infoRouter } from "./src/routes/info";
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 
+// Сайт работает за прокси (Coolify/Traefik): без этого все посетители выглядели бы одним IP
+// и делили бы общий лимит. Значение 1 — ровно один доверенный прокси перед приложением.
+app.set("trust proxy", 1);
+
 app.use(express.json());
+
+// Общий лимит на API: защита от перебора и перегрузки БД. Должен стоять до всех маршрутов.
+app.use("/api", rateLimit({
+  windowMs: 60 * 1000,
+  limit: 300,
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Слишком много запросов, попробуйте через минуту" },
+}));
 
 // API Routes
 app.use("/api", infoRouter);
