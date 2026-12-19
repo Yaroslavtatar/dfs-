@@ -1,36 +1,41 @@
-# Stage 1: Build
-FROM node:20-bullseye AS builder
+# syntax=docker/dockerfile:1
+
+# ---------- Stage 1: build ----------
+# Debian 12 (bookworm): bullseye (Debian 11) снят с поддержки, его security-зеркало отдаёт 404.
+# Полный (не slim) образ уже содержит python3, make, g++ — apt-get не нужен совсем.
+FROM node:20-bookworm AS builder
 
 WORKDIR /app
 
-# Install build essentials for native modules (better-sqlite3)
-RUN apt-get update && apt-get install -y python3 make g++
-
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
 COPY . .
 RUN npm run build
 
-# Stage 2: Runtime
-FROM node:20-bullseye-slim
+# Оставляем в node_modules только production-зависимости (вместе со скомпилированным better-sqlite3)
+RUN npm prune --omit=dev
+
+# ---------- Stage 2: runtime ----------
+# Та же версия Debian, что и в builder, чтобы нативный модуль better-sqlite3 совпадал по glibc/ABI.
+FROM node:20-bookworm-slim AS runtime
 
 WORKDIR /app
 
-# Required for better-sqlite3 at runtime
-RUN apt-get update && apt-get install -y python3 make g++ && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production \
+    PORT=3000 \
+    DB_PATH=/data/cryteam.db
 
-COPY --from=builder /app/dist ./dist
+# Готовые node_modules из builder — повторная установка и компиляторы в рантайме не нужны
 COPY --from=builder /app/package*.json ./
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/dist ./dist
 
-# Install only production dependencies
-RUN npm install --omit=dev
+# Каталог для SQLite. В Coolify смонтируйте сюда Persistent Storage: /data
+RUN mkdir -p /data && chown -R node:node /data /app
 
-# Expose the application port
+USER node
+
 EXPOSE 3000
 
-# Set environment to production
-ENV NODE_ENV=production
-
-# Start the application
-CMD ["npm", "start"]
+CMD ["node", "dist/server.cjs"]
