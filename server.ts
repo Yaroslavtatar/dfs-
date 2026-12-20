@@ -3,56 +3,8 @@ import rateLimit from "express-rate-limit";
 import path from "path";
 import Database from "better-sqlite3";
 import crypto from "crypto";
-import TelegramBot from "node-telegram-bot-api";
-
-// ... existing imports
-// Global bot instance
-let tgBot: TelegramBot | null = null;
-let currentBotToken = "";
-
-function setupTelegramBot() {
-  try {
-    const tokenRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_bot_token'").get() as { value: string } | undefined;
-    const baseRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_api_base'").get() as { value: string } | undefined;
-    const botToken = tokenRow ? tokenRow.value.trim() : "";
-    const apiBase = baseRow ? baseRow.value.trim() : "https://api.telegram.org";
-    
-    if (!botToken || botToken === currentBotToken) return;
-
-    if (tgBot) {
-      tgBot.stopPolling();
-      tgBot = null;
-    }
-    
-    currentBotToken = botToken;
-    tgBot = new TelegramBot(botToken, { polling: true, baseApiUrl: apiBase });
-
-    tgBot.onText(/\/start(?:\s+(.+))?/, (msg, match) => {
-      const chatId = msg.chat.id;
-      const refId = match ? match[1] : null;
-
-      const welcomeMsg = `Доброй пожаловать в систему защиты и уведомлений <b>CRYTEAM</b>!\n\nПерейдите на наш сайт для просмотра статуса заказов и управления услугами.\n\n<a href="https://cryteam.ru">https://cryteam.ru</a>`;
-
-      if (refId) {
-        // Attempt to link account
-        try {
-          db.prepare("UPDATE users SET telegram_client_chat_id = ? WHERE id = ?").run(chatId.toString(), refId);
-          tgBot?.sendMessage(chatId, `✅ <b>Аккаунт успешно привязан!</b>\n\nТеперь вы будете получать уведомления обо всех изменениях статуса ваших заказов.`, { parse_mode: "HTML" });
-        } catch (e) {
-          console.error("Error linking telegram account:", e);
-        }
-      } else {
-        tgBot?.sendMessage(chatId, welcomeMsg, { parse_mode: "HTML" });
-      }
-    });
-
-  } catch (error) {
-    console.error("Error setting up telegram bot:", error);
-  }
-}
-
-// Call once on init
-setTimeout(setupTelegramBot, 2000);
+import { createTelegramBot } from "./src/bot";
+import { ensureBotSchema } from "./src/bot/service";
 import { createServer as createViteServer } from "vite";
 import { infoRouter } from "./src/routes/info";
 
@@ -206,6 +158,10 @@ try { db.exec(`ALTER TABLE orders ADD COLUMN requires_payment_approval INTEGER D
 try { db.exec(`ALTER TABLE orders ADD COLUMN is_payment_approved INTEGER DEFAULT 0;`); } catch (e: any) {}
 try { db.exec(`ALTER TABLE services ADD COLUMN price_type TEXT DEFAULT 'budget';`); } catch (e: any) {}
 try { db.exec(`ALTER TABLE services ADD COLUMN is_active INTEGER NOT NULL DEFAULT 1;`); } catch (e: any) {}
+
+// Telegram-бот: одноразовые токены привязки аккаунта и флаг подтверждённой привязки
+ensureBotSchema(db);
+const telegramBot = createTelegramBot(db);
 
 // Seed technologies shown in the "Инфраструктура" block (editable from the admin panel)
 const technologiesCount = db.prepare("SELECT count(*) as count FROM technologies").get() as { count: number };
@@ -403,11 +359,14 @@ const requireAdmin = (req: express.Request, res: express.Response, next: express
 };
 
 // Helper function to send Telegram notifications asynchronously
-async function sendTelegramNotification(message: string) {
+async function sendTelegramNotification(message: string, opts?: { orderId?: number }) {
   try {
     const enabledRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_enabled'").get() as { value: string } | undefined;
     const enabled = enabledRow ? enabledRow.value === "true" : false;
     if (!enabled) return;
+
+    // Если бот запущен, шлём через него: у администраторов появляется кнопка «Открыть заказ»
+    if (await telegramBot.notifyAdmins(message, opts)) return;
 
     const tokenRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_bot_token'").get() as { value: string } | undefined;
     const chatIdRow = db.prepare("SELECT value FROM settings WHERE key = 'telegram_chat_id'").get() as { value: string } | undefined;
@@ -622,6 +581,7 @@ app.get("/api/settings", (req, res) => {
     if (settings.telegram_enabled === undefined) settings.telegram_enabled = false;
     if (settings.telegram_bot_token === undefined) settings.telegram_bot_token = "";
     if (settings.telegram_chat_id === undefined) settings.telegram_chat_id = "";
+    if (settings.telegram_admin_ids === undefined) settings.telegram_admin_ids = "";
     if (settings.yoomoney_wallet === undefined) settings.yoomoney_wallet = "";
     if (settings.yoomoney_secret === undefined) settings.yoomoney_secret = "";
     if (settings.yoomoney_enabled === undefined) settings.yoomoney_enabled = false;
@@ -647,6 +607,9 @@ app.put("/api/settings", authenticateUser, requireAdmin, (req, res) => {
       db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)")
         .run(key, stringValue);
     }
+
+    // Токен, «включено» или адрес API могли измениться — бот подхватывает это без перезапуска сервера
+    void telegramBot.sync();
     
     const rows = db.prepare("SELECT * FROM settings").all() as { key: string; value: string }[];
     const settings: Record<string, any> = {};
@@ -705,12 +668,12 @@ app.post("/api/telegram/test", authenticateUser, requireAdmin, async (req, res) 
 app.get("/api/user/telegram-link", authenticateUser, async (req, res) => {
   try {
     const user = (req as any).user;
-    if (!tgBot) {
+    // Ссылка содержит одноразовый токен на 15 минут, а не номер пользователя: по номеру чужой аккаунт не привязать
+    const link = await telegramBot.createLinkFor(user.id);
+    if (!link) {
       res.status(400).json({ error: "Telegram bot is not configured" });
       return;
     }
-    const botInfo = await tgBot.getMe();
-    const link = `https://t.me/${botInfo.username}?start=${user.id}`;
     res.json({ link });
   } catch (err) {
     res.status(500).json({ error: "Could not generate link" });
@@ -1189,7 +1152,7 @@ app.post("/api/orders", authenticateUser, (req, res) => {
 
     // Send Telegram Notification to admin
     const orderMsg = `<b>🆕 Новый заказ на CRYTEAM!</b>\n\n<b>Заказчик:</b> ${user.name} (${user.email})\n<b>Контакт для связи:</b> ${contact_info || "Не указан"}\n<b>Услуга:</b> ${targetServiceName}\n<b>Сумма счёта:</b> ${targetPrice.toLocaleString("ru-RU")} ₽\n<b>Статус оплаты:</b> Ожидает (необходим договор)`;
-    sendTelegramNotification(orderMsg);
+    sendTelegramNotification(orderMsg, { orderId: Number(result.lastInsertRowid) });
 
     res.status(201).json({
       id: result.lastInsertRowid,
@@ -1274,7 +1237,7 @@ app.post("/api/orders/:id/pay", authenticateUser, (req, res) => {
 
     // Send Telegram Notification to admin on payment
     const payMsg = `<b>💳 Получена оплата заказа #${id}!</b>\n\n<b>Заказчик:</b> ${(order as any).client_name} (${(order as any).client_email})\n<b>Проект:</b> ${(order as any).service_name}\n<b>Сумма платежа:</b> ${(order as any).price.toLocaleString("ru-RU")} ₽\n<b>Статус проекта:</b> В разработке (10%)`;
-    sendTelegramNotification(payMsg);
+    sendTelegramNotification(payMsg, { orderId: Number(id) });
 
     res.json({ success: true, message: "Оплата успешно прошла!" });
   } catch (error) {
@@ -1447,7 +1410,7 @@ app.post("/api/orders/:id/yookassa-check", authenticateUser, async (req, res) =>
         }
 
         const payMsg = `<b>💳 Получена оплата заказа #${id} (ЮKassa)!</b>\n\n<b>Заказчик:</b> ${(order as any).client_name} (${(order as any).client_email})\n<b>Проект:</b> ${(order as any).service_name}\n<b>Сумма платежа:</b> ${(order as any).price.toLocaleString("ru-RU")} ₽\n<b>Статус проекта:</b> В разработке (10%)`;
-        sendTelegramNotification(payMsg);
+        sendTelegramNotification(payMsg, { orderId: Number(id) });
 
         res.json({ success: true, status: "paid" });
         return;
@@ -1505,7 +1468,7 @@ app.post("/api/payments/yookassa-webhook", (req, res) => {
 
         // Send Telegram Notification
         const payMsg = `<b>💳 [Webhook] Получена оплата заказа #${orderId} (ЮKassa)!</b>\n\n<b>Заказчик:</b> ${order.client_name} (${order.client_email})\n<b>Проект:</b> ${order.service_name}\n<b>Сумма платежа:</b> ${order.price.toLocaleString("ru-RU")} ₽\n<b>Транзакция ЮK:</b> ${object.id}\n<b>Провайдер:</b> ЮKassa`;
-        sendTelegramNotification(payMsg);
+        sendTelegramNotification(payMsg, { orderId });
       }
     }
     res.status(200).send("OK");
@@ -1577,7 +1540,7 @@ app.put("/api/orders/:id/status", authenticateUser, requireAdmin, (req, res) => 
 
     // Send Telegram Notification to admin on update
     const updateMsg = `<b>🔄 Обновление заказа #${id}!</b>\n\n<b>Проект:</b> ${order.service_name}\n<b>Клиент:</b> ${order.client_name}\n<b>Новый статус:</b> ${statusTextMap[status] || status}\n<b>Прогресс:</b> ${progress}%\n<b>Отчет для клиента:</b> ${report}`;
-    sendTelegramNotification(updateMsg);
+    sendTelegramNotification(updateMsg, { orderId: Number(id) });
 
     // Send Telegram Notification to client
     const clientMsg = `<b>🔄 Статус сборки обновлен! (#${id})</b>\n\n<b>Проект:</b> ${order.service_name}\n<b>Новый этап:</b> ${statusTextMap[status] || status}\n<b>Журнал релиза:</b> ${report}\n\nСледите за изменениями в личном кабинете.`;
@@ -2063,6 +2026,9 @@ app.post("/api/admin/import", authenticateUser, requireAdmin, (req, res) => {
       db.pragma("foreign_keys = ON");
     }
     
+    // Импорт мог заменить настройки (токен бота, «включено») — подхватываем без перезапуска
+    void telegramBot.sync();
+
     res.json({ success: true });
   } catch (error: any) {
     console.error("Import error:", error);
@@ -2088,7 +2054,20 @@ async function startServer() {
 
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`CRYTEAM Studio server is running on http://localhost:${PORT}`);
+    void telegramBot.sync();
   });
+
+  // При деплое (Coolify) старый контейнер получает SIGTERM: сначала останавливаем опрос Telegram,
+  // иначе новый экземпляр бота какое-то время ловит ошибку 409 «conflict».
+  const shutdown = () => {
+    const timer = setTimeout(() => process.exit(0), 3000);
+    telegramBot.stop().finally(() => {
+      clearTimeout(timer);
+      process.exit(0);
+    });
+  };
+  process.once("SIGTERM", shutdown);
+  process.once("SIGINT", shutdown);
 }
 
 startServer();
