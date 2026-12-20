@@ -1046,6 +1046,23 @@ export default function AdminPanel({
                     />
                   </div>
 
+                  <div>
+                    <label className="block text-[10px] uppercase font-mono text-neutral-400 mb-1">Telegram ID администраторов бота (через запятую):</label>
+                    <input
+                      type="text"
+                      value={settings.telegram_admin_ids || ""}
+                      onChange={(e) => setSettings({ ...settings, telegram_admin_ids: e.target.value })}
+                      placeholder="6948204, 1203948571"
+                      className={`w-full p-2.5 text-xs rounded-xl outline-none border font-mono ${
+                        isCyber ? "bg-[#030614] border-[#25262c] text-white" : "bg-white border-neutral-200 text-[#1A1A1A]"
+                      }`}
+                    />
+                    <p className="text-[10px] text-neutral-400 mt-1 leading-snug">
+                      Эти люди управляют заказами через бота: принимают, отменяют, меняют статусы и разрешают оплату. Личный ID можно узнать у @userinfobot.
+                      Если выше указан личный чат (положительное число), он тоже получает доступ.
+                    </p>
+                  </div>
+
                   <div className="flex gap-2 justify-end pt-2">
                     <button
                       onClick={handleTestTelegram}
@@ -1058,7 +1075,8 @@ export default function AdminPanel({
                       type="button"
                       onClick={() => saveAllSettings({
                         telegram_bot_token: settings.telegram_bot_token,
-                        telegram_chat_id: settings.telegram_chat_id
+                        telegram_chat_id: settings.telegram_chat_id,
+                        telegram_admin_ids: settings.telegram_admin_ids || ""
                       })}
                       className="bg-sky-600 hover:bg-sky-500 text-white px-4 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer"
                     >
